@@ -1,23 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { NOTIFICATIONS_CHANGED } from "@/lib/notifications/labels";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { NotificationPopoverBody } from "./notification-popover";
 
 const POLL_MS = 30_000;
 
 /**
- * 알림 아이콘과 읽지 않은 수. 30초마다 서버에서 다시 가져온다(탭이 가려져 있으면 쉰다).
+ * 알림 종과 읽지 않은 수. 누르면 화면 이동 없이 알림 팝오버가 열린다(새 알림 토스트의 "보기"도 같다).
+ * 읽지 않은 수는 30초마다 서버에서 다시 가져온다(탭이 가려져 있으면 쉰다).
  * 알림을 읽음 처리한 화면이 NOTIFICATIONS_CHANGED를 보내면 바로 다시 센다. 서버가 새 값을 내려도 따라간다.
  */
 export function NotificationBadge({ initial }: { initial: number }) {
   const [count, setCount] = useState(initial);
   const [seen, setSeen] = useState(initial);
-  const router = useRouter();
+  const [open, setOpen] = useState(false);
   const active = usePathname() === "/notifications";
   const last = useRef(initial);
   if (seen !== initial) {
@@ -40,7 +42,7 @@ export function NotificationBadge({ initial }: { initial: number }) {
         const { count: next } = (await res.json()) as { count: number };
         if (next > last.current) {
           toast.info(`새 알림이 ${next - last.current}건 도착했어요`, {
-            action: { label: "보기", onClick: () => router.push("/notifications") },
+            action: { label: "보기", onClick: () => setOpen(true) },
           });
         }
         last.current = next;
@@ -66,28 +68,34 @@ export function NotificationBadge({ initial }: { initial: number }) {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(NOTIFICATIONS_CHANGED, onChanged);
     };
-  }, [router]);
+  }, []);
 
   return (
-    <Link
-      href="/notifications"
-      aria-label={count > 0 ? `알림 ${count}건` : "알림"}
-      aria-current={active ? "page" : undefined}
-      title="알림"
-      className={cn(
-        "relative flex size-10 items-center pointer-coarse:size-11 justify-center rounded-lg border text-text transition-[transform,background-color] duration-[120ms] hover:-translate-y-px",
-        active ? "border-brand bg-brand-sel text-brand" : "border-line hover:bg-sunken",
-      )}
-    >
-      <Bell className="size-[18px]" aria-hidden="true" />
-      {count > 0 && (
-        <span
-          aria-hidden="true"
-          className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 font-mono text-[11px] font-medium leading-none text-on-brand"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={count > 0 ? `알림 ${count}건` : "알림"}
+          title="알림"
+          className={cn(
+            "relative flex size-10 items-center pointer-coarse:size-11 justify-center rounded-lg border text-text transition-[transform,background-color] duration-[120ms] hover:-translate-y-px",
+            open || active ? "border-brand bg-brand-sel text-brand" : "border-line hover:bg-sunken",
+          )}
         >
-          {count > 99 ? "99+" : count}
-        </span>
-      )}
-    </Link>
+          <Bell className="size-[18px]" aria-hidden="true" />
+          {count > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1 font-mono text-[11px] font-medium leading-none text-on-brand"
+            >
+              {count > 99 ? "99+" : count}
+            </span>
+          )}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={10} aria-label="알림" className="w-[360px] max-w-[calc(100vw-1rem)] p-0">
+        <NotificationPopoverBody onClose={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
   );
 }

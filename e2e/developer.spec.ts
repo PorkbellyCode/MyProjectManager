@@ -270,7 +270,7 @@ test("알림 화면: 최근 알림을 누르면 읽음 처리되고 배지가 �
   await expect(item).toBeVisible();
   await expect(item).toContainText("읽지 않음");
   await shot(page, "task-15-notifications.png");
-  const badge = page.getByRole("link", { name: /^알림/ }).first();
+  const badge = page.getByRole("button", { name: /^알림/ }).first();
   const before = Number((await badge.getAttribute("aria-label"))?.match(/\d+/)?.[0] ?? 0);
   expect(before).toBeGreaterThan(0);
   await item.click();
