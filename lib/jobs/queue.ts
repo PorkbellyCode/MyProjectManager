@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
+import { redactSecrets } from "@/lib/ai/redact";
 import { jobs, type JobKind } from "@/lib/db/schema";
 
 export type Handler = (payload: unknown, db: Db) => Promise<void>;
@@ -91,7 +92,7 @@ export async function runPending(
     try {
       await withTimeout(() => handler(job.payload, db), timeoutMs);
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = redactSecrets(e instanceof Error ? e.message : String(e));
     }
     if (error === undefined) {
       await db.update(jobs).set({ status: "done", updatedAt: sql`now()` }).where(stillMine(job));

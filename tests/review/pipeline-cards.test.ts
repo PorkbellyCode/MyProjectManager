@@ -17,6 +17,8 @@ import {
   tickets,
 } from "@/lib/db/schema";
 import { deleteAiKey, insertAiKeyUnchecked } from "@/lib/ai/keys";
+import { APICallError } from "ai";
+import { classifyAiError } from "@/lib/ai/errors";
 import { AgentTimeoutError, type runRoleAgent } from "@/lib/ai/run-agent";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import {
@@ -371,6 +373,21 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const [j] = await judgments(t.id);
     expect(j.status).toBe("failed");
     expect(j.error).toBeTruthy();
+  });
+
+  test("401 APICallError의 제공자 메시지는 저장하지 않고 고정 문구만 남긴다", async () => {
+    const t = await reviewing();
+    const err = new APICallError({
+      message: "Incorrect API key provided: sk-proj-****…Ab1c.",
+      url: "https://api.openai.com/v1/responses",
+      requestBodyValues: {},
+      statusCode: 401,
+    });
+    await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: fakeRun(err) });
+    const [j] = await judgments(t.id);
+    expect(j.status).toBe("failed");
+    expect(j.error).toBe(classifyAiError(err).message);
+    expect(j.error).not.toMatch(/Ab1c|sk-/);
   });
 
   test("해소 단계 실패도 실패 카드", async () => {

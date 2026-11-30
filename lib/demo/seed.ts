@@ -8,7 +8,7 @@ import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addComment } from "@/lib/comments/service";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
-import { createProject, upsertDomainDoc } from "@/lib/projects/service";
+import { createProject, enqueueInitialAnalysisIfReady, upsertDomainDoc } from "@/lib/projects/service";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import {
   DEMO_ACCOUNTS,
@@ -125,6 +125,8 @@ export async function seedDemo(db: Db, auth: Auth, opts: { handoverMarkdown: str
     for (const provider of ["anthropic", "openai", "google"] as const) {
       await insertAiKeyUnchecked(db, { projectId: project.id, provider, key: "fake-seed-0000", actorId: ids.lead });
     }
+    // createProject는 키가 없어 분석을 시작하지 않았으므로, 키를 넣은 뒤 첫 분석을 시작한다.
+    await enqueueInitialAnalysisIfReady(db, project.id);
   }
 
   // 3) 멤버

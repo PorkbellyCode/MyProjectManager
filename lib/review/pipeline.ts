@@ -22,8 +22,8 @@ import {
 import { NO_RECOMMENDATION, normalizeRecommendation, RecommendResult, recommendSystem, type Recommendation } from "@/lib/agents/recommend";
 import { runRoleAgent as defaultRunRoleAgent, type RunRoleAgentResult } from "@/lib/ai/run-agent";
 import { MissingAiKeyError } from "@/lib/ai/registry";
-import { requireAiReady } from "@/lib/ai/readiness";
-import { redactSecrets } from "@/lib/ai/redact";
+import { getAiReadiness, requireAiReady } from "@/lib/ai/readiness";
+import { classifyAiError } from "@/lib/ai/errors";
 import { addComment } from "@/lib/comments/service";
 import { enqueue, kickJobs } from "@/lib/jobs/queue";
 import { loadEvidenceCtx, normalizeDedup, normalizeResolve } from "@/lib/review/normalize";
@@ -288,7 +288,7 @@ export async function invoke<T>(
 
 /** 실패 카드 + stageFailed. 그 사이 티켓이 바뀌었으면 실패 카드 대신 discarded만 남긴다. */
 async function recordFailure(db: Db, job: { ticketId: string; version: number }, b: JudgmentBase & { stage: ReviewStage }, err: unknown): Promise<void> {
-  const message = redactSecrets(err instanceof Error ? err.message : String(err));
+  const message = classifyAiError(err).message;
   const cardMessage = err instanceof MissingAiKeyError ? err.message : FAILED_MESSAGE;
   try {
     await db.transaction(async (tx) => {
@@ -472,7 +472,7 @@ async function runRecommendStage(db: Db, t: Ticket, version: number, profile: Ag
 
 /** 추천 실패는 실패 카드가 아니라 추천 없는 `ready` 카드다(요청자는 그대로 대상을 고르면 된다). */
 async function recordRecommendFallback(db: Db, job: { ticketId: string; version: number }, b: JudgmentBase, err: unknown): Promise<void> {
-  const message = redactSecrets(err instanceof Error ? err.message : String(err));
+  const message = classifyAiError(err).message;
   try {
     await db.transaction(async (tx) => {
       const j = await insertJudgment(tx, b, { status: "failed", error: message });
@@ -628,9 +628,12 @@ export async function answerQuestions(db: Db, input: AnswerBase & { answers: Ans
  */
 export async function submitTicket(db: Db, input: AnswerBase & { target: Target }): Promise<Ticket> {
   const target: Target = input.target ?? null;
+  let aiReady = false;
   const updated = await db.transaction(async (tx) => {
     const [before] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
     if (!before) throw new TicketNotFoundError();
+    // 저장된 aiAvailable이 아니라 지금의 준비 상태로 정한다(requestReview와 같은 기준).
+    aiReady = (await getAiReadiness(tx, before.projectId)).ticketReview.ok;
     const t = await performAction(tx, { ticketId: input.ticketId, expectedVersion: input.expectedVersion, action: { type: "submit", target }, actor: input.actor });
 
     const [rec] = await tx
@@ -652,12 +655,12 @@ export async function submitTicket(db: Db, input: AnswerBase & { target: Target 
       if (!rec.respondedAt) await respond(tx, rec.id, { target });
     }
 
-    if (before.aiAvailable) {
+    if (aiReady) {
       if (before.status === "draft") await enqueue(tx, "ticket.silentReview", { ticketId: t.id });
       else await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
     }
     return t;
   });
-  if (updated.aiAvailable) kickJobs();
+  if (aiReady) kickJobs();
   return updated;
 }

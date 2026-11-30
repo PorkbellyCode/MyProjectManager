@@ -12,6 +12,7 @@ import {
   member,
   organization,
   projects,
+  repoSnapshots,
   requiredFields,
   ticketEvents,
   ticketSubscriptions,
@@ -24,6 +25,7 @@ import {
   cancelInvitation,
   changeMemberRole,
   createProject,
+  enqueueInitialAnalysisIfReady,
   inviteMember,
   ProjectRuleError,
   removeMember,
@@ -68,7 +70,7 @@ async function addMember(userId: string, role: "lead" | "developer" | "requester
 }
 
 describe("createProject", () => {
-  test("조직 + lead 1명 + 프로필 5역할 v1 + required_fields 4카테고리 + repo.analyze 1건, isDemo=false", async () => {
+  test("조직 + lead 1명 + 프로필 5역할 v1 + required_fields 4카테고리 + isDemo=false(키가 없어 repo.analyze는 만들지 않는다)", async () => {
     const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
     expect(p.name).toBe("새 프로젝트");
     expect(p.repoUrl).toBe("https://github.com/acme/app");
@@ -89,7 +91,7 @@ describe("createProject", () => {
     expect(fields.every((f) => f.items.length > 0)).toBe(true);
 
     const queued = (await db.select().from(jobs)).filter((j) => j.kind === "repo.analyze" && (j.payload as { projectId: string }).projectId === projectId);
-    expect(queued).toHaveLength(1);
+    expect(queued).toHaveLength(0);
   });
 
   test("잘못된 이름·주소는 거부하고 아무것도 남기지 않는다", async () => {
@@ -110,10 +112,43 @@ describe("requestReanalysis", () => {
 
   test("이미 대기 중이면 새로 만들지 않는다", async () => {
     await insertAiKeyUnchecked(db, { projectId, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    expect(await requestReanalysis(db, projectId)).toBe(true);
     expect(await requestReanalysis(db, projectId)).toBe(false);
     await db.update(jobs).set({ status: "done" });
     expect(await requestReanalysis(db, projectId)).toBe(true);
     expect(await requestReanalysis(db, projectId)).toBe(false);
+  });
+});
+
+describe("enqueueInitialAnalysisIfReady", () => {
+  const repoJobs = async (id: string) =>
+    (await db.select().from(jobs)).filter((j) => j.kind === "repo.analyze" && (j.payload as { projectId: string }).projectId === id);
+
+  test("키가 생기기 전에는 만들지 않고, 준비되면 한 번만 만든다", async () => {
+    const p = await createProject(db, { name: "키 대기", repoUrl: "https://github.com/acme/wait", creatorId: lead.id, defaultProvider: "openai" });
+    expect(await repoJobs(p.id)).toHaveLength(0);
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(true);
+    expect(await repoJobs(p.id)).toHaveLength(1);
+    // 대기 중인 작업이 있으면 또 만들지 않는다
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    expect(await repoJobs(p.id)).toHaveLength(1);
+  });
+
+  test("성공한 스냅샷이 이미 있으면 만들지 않는다", async () => {
+    const p = await createProject(db, { name: "분석됨", repoUrl: "https://github.com/acme/done", creatorId: lead.id, defaultProvider: "openai" });
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    await db.insert(repoSnapshots).values({ projectId: p.id, facts: null, overview: null, status: "ok", error: null });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    expect(await repoJobs(p.id)).toHaveLength(0);
+  });
+
+  test("실패한 스냅샷만 있으면 만든다", async () => {
+    const p = await createProject(db, { name: "실패함", repoUrl: "https://github.com/acme/failed", creatorId: lead.id, defaultProvider: "openai" });
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    await db.insert(repoSnapshots).values({ projectId: p.id, facts: null, overview: null, status: "failed", error: "ai:missing_key: x" });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(true);
   });
 });
 

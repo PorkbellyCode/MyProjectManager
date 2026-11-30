@@ -42,12 +42,10 @@ test("① 리드가 새 프로젝트를 만들면 레포 개요로 가서 분석
   await page.waitForURL(/\/p\/[0-9a-f-]+\/repo$/);
   newProjectId = page.url().split("/p/")[1].split("/")[0];
 
-  // 분석이 끝나면(고정 개요) 기술 스택과 도메인 맵이 보인다. 리드라서 "다시 분석"이 있다.
-  await expect(page.getByRole("heading", { name: "기술 스택" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText("하루 요약", { exact: true })).toBeVisible();
-  await expect(page.getByText("마지막 분석")).toBeVisible();
+  // 새 프로젝트에는 AI 키가 없어 분석을 시작하지 않는다. 키를 등록하면 첫 분석이 시작된다(⑧).
+  await expect(page.getByRole("note").filter({ hasText: "레포 분석에는 AI API 키가 필요해요." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "기술 스택" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "다시 분석" })).toBeVisible();
-  await shot(page, "task-16-repo.png");
 });
 
 test("② 리드가 지시사항을 고쳐 저장하면 버전 목록에 v2가 생긴다", async ({ page }) => {
@@ -300,6 +298,14 @@ test("⑧ 키가 없으면 레포·새 티켓·에이전트 화면이 안내하�
   await page.goto(`/p/${newProjectId}/repo`);
   await expect(page.getByRole("button", { name: "다시 분석" })).toBeEnabled();
   await expect(page.getByRole("note")).toHaveCount(0);
+  // 키를 등록하면 첫 분석이 저절로 시작되어(고정 개요) 기술 스택과 도메인 맵이 보인다.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "기술 스택" })).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByText("하루 요약", { exact: true })).toBeVisible();
+  await expect(page.getByText("마지막 분석")).toBeVisible();
+  await shot(page, "task-16-repo.png");
   await page.goto(`/p/${newProjectId}/tickets/new`);
   await expect(page.getByRole("button", { name: "AI 검토 요청" })).toBeVisible();
   await expect(page.getByRole("note")).toHaveCount(0);

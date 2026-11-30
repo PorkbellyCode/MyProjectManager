@@ -20,7 +20,8 @@ import {
 import type { Category, TicketStatus } from "@/lib/db/schema/tickets";
 import { DEFAULT_REQUIRED_FIELDS } from "@/lib/agents/interview";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
-import { requireAiReady } from "@/lib/ai/readiness";
+import { getAiReadiness, requireAiReady } from "@/lib/ai/readiness";
+import { getLatestSnapshot } from "@/lib/agents/repo-analyst";
 import { MissingAiKeyError } from "@/lib/ai/registry";
 import { encrypt } from "@/lib/crypto";
 import { enqueue } from "@/lib/jobs/queue";
@@ -101,7 +102,8 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
 
   try {
     await ensureDefaultProfiles(db, project.id, input.creatorId);
-    await enqueue(db, "repo.analyze", { projectId: project.id });
+    // 새 프로젝트에는 키가 없어 분석이 반드시 실패한다. 준비가 됐을 때만 시작하고, 아니면 키를 저장할 때 시작한다.
+    if ((await getAiReadiness(db, project.id)).repoAnalysis.ok) await enqueue(db, "repo.analyze", { projectId: project.id });
   } catch (err) {
     // 반쯤 만들어진 프로젝트를 남기지 않는다(조직을 지우면 나머지는 cascade).
     await db.delete(organization).where(eq(organization.id, project.organizationId));
@@ -345,6 +347,18 @@ export async function hasActiveRepoJob(db: Db, projectId: string): Promise<boole
     .where(and(eq(jobs.kind, "repo.analyze"), inArray(jobs.status, ["pending", "running"]), sql`${jobs.payload}->>'projectId' = ${projectId}`))
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * 첫 분석 시작. 분석 준비가 됐고 성공한 스냅샷도 대기·진행 중인 작업도 없을 때만 한 건 만든다. 만들었으면 true.
+ * 키를 저장하는 서버 액션이 부른다(keys.ts가 작업 큐를 import하면 순환이 생겨 서비스 계층에 둔다).
+ */
+export async function enqueueInitialAnalysisIfReady(db: Db, projectId: string): Promise<boolean> {
+  if (!(await getAiReadiness(db, projectId)).repoAnalysis.ok) return false;
+  if (await hasActiveRepoJob(db, projectId)) return false;
+  if (await getLatestSnapshot(db, projectId, { status: "ok" })) return false;
+  await enqueue(db, "repo.analyze", { projectId });
+  return true;
 }
 
 /** 다시 분석. 이미 대기·진행 중이면 새로 만들지 않는다. 만들었으면 true. */

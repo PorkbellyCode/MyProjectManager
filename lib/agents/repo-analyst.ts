@@ -1,10 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
-import { APICallError, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { groups, repoSnapshots } from "@/lib/db/schema";
-import { AgentTimeoutError, runRoleAgent } from "@/lib/ai/run-agent";
-import { MissingAiKeyError } from "@/lib/ai/registry";
+import { runRoleAgent } from "@/lib/ai/run-agent";
+import { classifyAiError } from "@/lib/ai/errors";
 import { redactSecrets } from "@/lib/ai/redact";
 import { getActiveProfile } from "@/lib/agents/profiles";
 import { getRepoSource, RepoSourceError, type RepoFacts, type RepoSource } from "@/lib/repo/source";
@@ -30,18 +30,14 @@ export type AnalyzeDeps = {
 
 export type AnalyzeResult = { snapshotId: string; status: "ok" | "failed" };
 
-/** 스냅샷 error 형식: `source:<code>: <msg>` / `ai:<code>: <msg>`. 메시지는 키 모양을 가린다. */
+/** 스냅샷 error 형식: `source:<code>: <msg>` / `ai:<code>: <msg>`. 출처 메시지는 키 모양을 가리고, AI 메시지는 고정 문구만 쓴다. */
 function errorText(err: unknown, stage: "source" | "ai"): string {
-  const msg = redactSecrets(err instanceof Error ? err.message : String(err));
-  if (stage === "source") return `source:${err instanceof RepoSourceError ? err.code : "unknown"}: ${msg}`;
-  return `ai:${aiErrorCode(err)}: ${msg}`;
-}
-
-function aiErrorCode(err: unknown): "missing_key" | "rejected" | "timeout" | "unknown" {
-  if (err instanceof MissingAiKeyError) return "missing_key";
-  if (err instanceof AgentTimeoutError) return "timeout";
-  if (APICallError.isInstance(err) && (err.statusCode === 401 || err.statusCode === 403)) return "rejected";
-  return "unknown";
+  if (stage === "source") {
+    const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+    return `source:${err instanceof RepoSourceError ? err.code : "unknown"}: ${msg}`;
+  }
+  const { code, message } = classifyAiError(err);
+  return `ai:${code}: ${message}`;
 }
 
 /** 모델이 돌려준 groupId 중 이 프로젝트의 그룹이 아닌 것은 null로 고친다. */

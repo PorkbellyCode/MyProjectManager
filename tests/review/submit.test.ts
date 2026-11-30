@@ -15,6 +15,8 @@ import {
   ticketSummaries,
   tickets,
 } from "@/lib/db/schema";
+import { APICallError } from "ai";
+import { deleteAiKey } from "@/lib/ai/keys";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
 import { ForbiddenError } from "@/lib/access";
 import { createDraft, getActorCtx, performAction, TicketNotFoundError } from "@/lib/tickets/service";
@@ -173,6 +175,19 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(await events(d.id, "target_recommendation")).toHaveLength(0);
   });
 
+  test("제출 시점에 키가 없으면(초안은 AI 가능이었어도) AI 작업을 만들지 않는다", async () => {
+    const d = await draft();
+    expect(d.aiAvailable).toBe(true);
+    await deleteAiKey(db, w.project.id, "anthropic");
+    try {
+      const after = await submit(d, null);
+      expect(after.status).toBe("queued");
+      expect(await pendingJobs()).toHaveLength(0);
+    } finally {
+      await enableAi(db, w.project.id, w.lead.id);
+    }
+  });
+
   test("프로젝트에 없는 대상은 거부, 아무것도 바뀌지 않는다", async () => {
     const t = await readyTicket();
     await expect(submit(t, { kind: "user", userId: w.req.id })).rejects.toBeInstanceOf(InvalidTargetError);
@@ -295,6 +310,17 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     await summarizeTicket(db, d.id, { runRoleAgent: runner as unknown as Run });
     expect(runner).not.toHaveBeenCalled();
     expect(await summaryOf(d.id)).toBeUndefined();
+  });
+
+  test("정리 실패(401)는 제공자 메시지 대신 고정 문구를 저장한다", async () => {
+    const d = await draft();
+    await submit(d, { kind: "user", userId: w.dev.id });
+    const err = new APICallError({ message: "Incorrect API key provided: sk-proj-****…Ab1c.", url: "https://x", requestBodyValues: {}, statusCode: 401 });
+    await expect(summarizeTicket(db, d.id, deps(err))).rejects.toThrow();
+    const j = (await judgments(d.id)).at(-1)!;
+    expect(j.status).toBe("failed");
+    expect(j.error).not.toMatch(/Ab1c|sk-/);
+    expect(j.error).toBe("AI 제공자가 키를 거절했어요. 키를 확인해 주세요.");
   });
 
   test("정리 실패는 판단 failed를 남기고 던진다(작업 재시도), 요청자가 고친 정리본은 다시 쓰지 않는다", async () => {

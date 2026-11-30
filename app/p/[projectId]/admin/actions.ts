@@ -18,6 +18,7 @@ import {
   cancelInvitation,
   changeMemberRole,
   deleteDomainDoc,
+  enqueueInitialAnalysisIfReady,
   inviteMember,
   ProjectRuleError,
   removeMember,
@@ -192,6 +193,10 @@ export async function saveAiKeyAction(projectId: string, input: unknown): Promis
   } catch (e) {
     return fail(e);
   }
+  // 이 키로 레포 분석이 가능해졌고 아직 분석한 적이 없으면 첫 분석을 시작한다. 키 저장은 이미 끝났으므로 실패해도 결과를 바꾸지 않는다.
+  try {
+    if (await enqueueInitialAnalysisIfReady(db, projectId)) kickJobs();
+  } catch {}
   refresh();
   return { ok: true, data: summary };
 }
