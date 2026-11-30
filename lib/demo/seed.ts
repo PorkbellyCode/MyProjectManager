@@ -3,6 +3,8 @@ import type { Db } from "@/lib/db";
 import { comments, member, projects, ticketSummaries, tickets, user } from "@/lib/db/schema";
 import type { Category, Urgency } from "@/lib/db/schema/tickets";
 import type { createAuth } from "@/lib/auth";
+import { env } from "@/lib/env";
+import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addComment } from "@/lib/comments/service";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
@@ -118,6 +120,12 @@ export async function seedDemo(db: Db, auth: Auth, opts: { handoverMarkdown: str
     [project] = await db.update(projects).set({ isDemo: true }).where(eq(projects.id, project.id)).returning();
   }
   await ensureDefaultProfiles(db, project.id, ids.lead);
+  if (env.MPM_FAKE_AI === "1") {
+    // 가짜 모드 시연: 준비 상태 판단이 통과하도록 가짜 키를 넣는다(제공자 검증은 거치지 않는다).
+    for (const provider of ["anthropic", "openai", "google"] as const) {
+      await insertAiKeyUnchecked(db, { projectId: project.id, provider, key: "fake-seed-0000", actorId: ids.lead });
+    }
+  }
 
   // 3) 멤버
   for (const a of DEMO_ACCOUNTS) {

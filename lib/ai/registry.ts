@@ -1,33 +1,39 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
-import { createProviderRegistry, type LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
+import type { Db } from "@/lib/db";
+import type { AiProvider } from "@/lib/db/schema";
 import { env } from "@/lib/env";
+import { getDecryptedAiKey } from "./keys";
 import { createFakeModel } from "./fake";
 
-// 제공자 SDK(@ai-sdk/*)는 이 파일에서만 import한다. 키는 lib/env로만 읽는다.
-let registry: ReturnType<typeof buildRegistry> | null = null;
+// 제공자 SDK(@ai-sdk/*)는 이 파일에서만 import한다. 키는 프로젝트별 저장소(keys.ts)에서만 읽는다.
 
-function buildRegistry() {
-  return createProviderRegistry({
-    anthropic: createAnthropic({ apiKey: env.ANTHROPIC_API_KEY }),
-    openai: createOpenAI({ apiKey: env.OPENAI_API_KEY }),
-    google: createGoogleGenerativeAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }),
-  });
+export class MissingAiKeyError extends Error {
+  constructor(public readonly provider: AiProvider) {
+    super("AI API 키가 없어 진행하지 못했어요.");
+    this.name = "MissingAiKeyError";
+  }
 }
 
-const KEY_BY_PROVIDER: Record<string, string | undefined> = {
-  anthropic: env.ANTHROPIC_API_KEY,
-  openai: env.OPENAI_API_KEY,
-  google: env.GOOGLE_GENERATIVE_AI_API_KEY,
-};
+const PROVIDERS: readonly AiProvider[] = ["anthropic", "openai", "google"];
 
-/** `"<provider>:<model>"` → LanguageModel. MPM_FAKE_AI=1이면 가짜 모델을 돌려준다. */
-export function getModel(modelId: string): LanguageModel {
+/** `"<provider>:<model>"` → LanguageModel. MPM_FAKE_AI=1이면 가짜 모델을 돌려준다. 키는 이 프로젝트 것만 쓴다. */
+export async function getModel(db: Db, projectId: string, modelId: string): Promise<LanguageModel> {
   if (env.MPM_FAKE_AI === "1") return createFakeModel(modelId);
-  const provider = modelId.split(":")[0];
-  if (!(provider in KEY_BY_PROVIDER)) throw new Error(`알 수 없는 모델 제공자예요: ${modelId}`);
-  if (!KEY_BY_PROVIDER[provider]) throw new Error(`${provider} API 키가 설정되지 않았어요.`);
-  registry ??= buildRegistry();
-  return registry.languageModel(modelId as `${"anthropic" | "openai" | "google"}:${string}`);
+  const sep = modelId.indexOf(":");
+  const provider = modelId.slice(0, sep);
+  const name = modelId.slice(sep + 1);
+  if (sep < 0 || !PROVIDERS.includes(provider as AiProvider)) throw new Error(`알 수 없는 모델 제공자예요: ${modelId}`);
+  const apiKey = await getDecryptedAiKey(db, projectId, provider as AiProvider);
+  if (!apiKey) throw new MissingAiKeyError(provider as AiProvider);
+  switch (provider as AiProvider) {
+    case "anthropic":
+      return createAnthropic({ apiKey }).languageModel(name);
+    case "openai":
+      return createOpenAI({ apiKey }).languageModel(name);
+    case "google":
+      return createGoogleGenerativeAI({ apiKey }).languageModel(name);
+  }
 }

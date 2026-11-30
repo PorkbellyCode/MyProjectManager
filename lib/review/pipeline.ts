@@ -265,6 +265,7 @@ export async function invoke<T>(
 ): Promise<Run & { parsed: T }> {
   const run = deps.runRoleAgent ?? defaultRunRoleAgent;
   const res = await run({
+    db,
     profile,
     system,
     prompt,

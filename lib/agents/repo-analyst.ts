@@ -93,6 +93,7 @@ export async function analyzeRepo(db: Db, projectId: string, deps: AnalyzeDeps =
       .where(eq(groups.projectId, projectId));
     const profile = await getActiveProfile(db, projectId, "repo");
     const { output } = await runRoleAgent({
+      db,
       profile,
       system: profile.instructions,
       prompt: buildPrompt(facts, projectGroups),

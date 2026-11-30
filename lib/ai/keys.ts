@@ -1,4 +1,4 @@
-import "server-only";
+// 서버 전용 모듈이다(node:crypto와 DB를 import한다). 클라이언트 번들에서 import하지 않는다.
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { projectAiKeys, type AiProvider } from "@/lib/db/schema";
@@ -48,6 +48,30 @@ export const verifyProviderKey: KeyVerifier = async (provider, key) => {
   }
 };
 
+async function upsertEncrypted(db: Db, input: { projectId: string; provider: AiProvider; key: string; actorId: string }): Promise<AiKeySummary> {
+  const now = new Date();
+  const values = {
+    keyEnc: encrypt(input.key, { aad: aadFor(input.projectId, input.provider) }),
+    keyLast4: input.key.slice(-4),
+    verifiedAt: now,
+    createdBy: input.actorId,
+    updatedAt: now,
+  };
+  await db
+    .insert(projectAiKeys)
+    .values({ projectId: input.projectId, provider: input.provider, ...values })
+    .onConflictDoUpdate({ target: [projectAiKeys.projectId, projectAiKeys.provider], set: values });
+  return { provider: input.provider, last4: values.keyLast4, verifiedAt: now };
+}
+
+/** 테스트·시드 전용: 제공자 검증 없이 암호화해 저장한다. 화면 경로에서는 쓰지 않는다. */
+export async function insertAiKeyUnchecked(
+  db: Db,
+  input: { projectId: string; provider: AiProvider; key: string; actorId: string },
+): Promise<AiKeySummary> {
+  return upsertEncrypted(db, input);
+}
+
 /** 키를 검증한 뒤 암호화해 저장(같은 제공자면 교체)한다. 검증 실패한 키는 저장하지 않는다. */
 export async function saveAiKey(
   db: Db,
@@ -60,19 +84,7 @@ export async function saveAiKey(
   if (result === "rejected") throw new AiKeyRuleError(MSG_REJECTED);
   if (result !== "ok") throw new AiKeyRuleError(MSG_UNAVAILABLE);
 
-  const now = new Date();
-  const values = {
-    keyEnc: encrypt(key, { aad: aadFor(input.projectId, input.provider) }),
-    keyLast4: key.slice(-4),
-    verifiedAt: now,
-    createdBy: input.actorId,
-    updatedAt: now,
-  };
-  await db
-    .insert(projectAiKeys)
-    .values({ projectId: input.projectId, provider: input.provider, ...values })
-    .onConflictDoUpdate({ target: [projectAiKeys.projectId, projectAiKeys.provider], set: values });
-  return { provider: input.provider, last4: values.keyLast4, verifiedAt: now };
+  return upsertEncrypted(db, { ...input, key });
 }
 
 export async function deleteAiKey(db: Db, projectId: string, provider: AiProvider): Promise<void> {

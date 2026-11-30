@@ -1,8 +1,38 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+
+const SECRET = "sk-ant-SECRET-PLAINTEXT-9999";
+const spies = vi.hoisted(() => ({ generateCalls: [] as Array<Record<string, unknown>>, getModelArgs: [] as unknown[][] }));
+vi.mock("ai", async (orig) => {
+  const mod = await orig<typeof import("ai")>();
+  return {
+    ...mod,
+    generateText: ((o: Record<string, unknown>) => {
+      spies.generateCalls.push(o);
+      return (mod.generateText as (x: unknown) => unknown)(o);
+    }) as typeof mod.generateText,
+  };
+});
+vi.mock("@/lib/ai/registry", async () => {
+  const { MockLanguageModelV4 } = await import("ai/test");
+  return {
+    getModel: async (...args: unknown[]) => {
+      spies.getModelArgs.push(args);
+      return new MockLanguageModelV4({
+        doGenerate: async () => ({
+          content: [{ type: "text", text: JSON.stringify({ verdict: "ok" }) }],
+          finishReason: { unified: "stop", raw: undefined },
+          usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } },
+          warnings: [],
+        }),
+      });
+    },
+  };
+});
 import { MockLanguageModelV4 } from "ai/test";
 import { tool } from "ai";
 import { z } from "zod";
-import { AgentTimeoutError, runRoleAgent } from "@/lib/ai/run-agent";
+import { AgentTimeoutError, runRoleAgent as run, type RunRoleAgentOptions } from "@/lib/ai/run-agent";
+import type { Db } from "@/lib/db";
 import type { AgentProfile } from "@/lib/agents/profiles";
 
 const profile: AgentProfile = {
@@ -13,6 +43,9 @@ const profile: AgentProfile = {
   modelId: "anthropic:test",
   maxSteps: 4,
 };
+
+const db = {} as Db;
+const runRoleAgent = <T,>(o: Omit<RunRoleAgentOptions<T>, "db">) => run<T>({ db, ...o });
 
 const schema = z.object({ verdict: z.string() });
 
@@ -145,5 +178,13 @@ describe("runRoleAgent", () => {
     await vi.advanceTimersByTimeAsync(60_001);
     await assertion;
     expect(aborted).toBe(true);
+  });
+
+  test("모델은 프로젝트 키 경로로 만들고, 키 평문은 telemetry에 없다", async () => {
+    const database = { marker: "db" } as unknown as Db;
+    await run({ db: database, profile, system: "s", prompt: "p", tools: {}, schema, telemetry: { projectId: "proj-1", ticketId: null } });
+    expect(spies.getModelArgs.at(-1)).toEqual([database, "proj-1", "anthropic:test"]);
+    const call = spies.generateCalls.at(-1)!;
+    expect(JSON.stringify({ telemetry: call.telemetry, runtimeContext: call.runtimeContext })).not.toContain(SECRET);
   });
 });
