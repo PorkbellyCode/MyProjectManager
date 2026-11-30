@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronsUpDown, Moon, Plus, Search, Sun } from "lucide-react";
@@ -56,6 +56,23 @@ function ThemeToggle({ pref }: { pref: ThemePreference }) {
 export function TopBar({ user, projects, current, unread, theme, accentOverride, projectAccent }: Props) {
   const router = useRouter();
 
+  const barRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  // 좌우 묶음 중 넓은 쪽 폭을 --side로 두 칸에 똑같이 준다(검색 정가운데 유지). 측정 전에는 각자 내용 폭.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const left = leftRef.current;
+    const right = rightRef.current;
+    if (!bar || !left || !right) return;
+    const sync = () => bar.style.setProperty("--side", `${Math.ceil(Math.max(left.offsetWidth, right.offsetWidth))}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(left);
+    ro.observe(right);
+    return () => ro.disconnect();
+  }, []);
+
   // 서버가 정한 설정과 html 상태를 맞춘다(다른 기기에서 바꾼 설정, 시스템 테마 변경 포함).
   useEffect(() => {
     applyTheme(theme);
@@ -79,7 +96,13 @@ export function TopBar({ user, projects, current, unread, theme, accentOverride,
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-surface">
-      <div className="flex h-[calc(var(--header-h)-1px)] items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:gap-4 lg:px-8">
+      {/* 넓은 화면은 왼쪽 | 검색 | 오른쪽 3칸 격자. xl 이상은 좌우 칸의 최소 폭을 둘 중 넓은 쪽 내용 폭(--side)으로 맞춰
+          검색이 상단 바 정가운데에 온다(좁으면 검색이 줄어든다). md·lg는 겹치지 않게만. */}
+      <div
+        ref={barRef}
+        className="flex h-[calc(var(--header-h)-1px)] items-center gap-2 px-4 sm:gap-3 sm:px-6 md:grid md:grid-cols-[minmax(max-content,1fr)_minmax(0,440px)_minmax(max-content,1fr)] lg:gap-4 lg:px-8 xl:grid-cols-[minmax(var(--side,max-content),1fr)_minmax(0,440px)_minmax(var(--side,max-content),1fr)]"
+      >
+        <div ref={leftRef} className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 md:w-max lg:gap-4">
         <MobileNav current={current} projects={projects} extra={<ThemeRow pref={theme} />} />
         <div className="flex min-w-0 flex-1 items-center gap-2 md:flex-none">
           <Link href="/" className="hidden shrink-0 items-center gap-2.5 rounded-lg sm:flex" aria-label="MyProjectManager 홈">
@@ -106,8 +129,9 @@ export function TopBar({ user, projects, current, unread, theme, accentOverride,
             <Nav projectId={current.id} role={current.role} />
           </div>
         )}
+        </div>
 
-        <div className="ml-auto flex min-w-0 items-center justify-end gap-2 md:ml-0 md:flex-1 md:justify-center">
+        <div className="ml-auto flex min-w-0 items-center justify-end gap-2 md:ml-0 md:w-full md:justify-center">
           <button
             type="button"
             onClick={openPalette}
@@ -126,7 +150,7 @@ export function TopBar({ user, projects, current, unread, theme, accentOverride,
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div ref={rightRef} className="flex shrink-0 items-center gap-2 md:w-max md:justify-self-end">
           <NotificationBadge initial={unread} />
           <div className="hidden sm:block">
             <ThemeToggle pref={theme} />

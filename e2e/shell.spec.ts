@@ -155,6 +155,33 @@ test("스크린샷: 라이트와 다크 셸", async ({ page }) => {
   await page.screenshot({ path: path.join(SCREENS, "task-12-dark.png") });
 });
 
+test("넓은 화면: 검색 버튼은 상단 바 정가운데에 있고, 좁은 데스크톱에서는 메뉴와 겹치지 않는다", async ({ page }) => {
+  const box = async (name: string) => (await page.getByRole("button", { name }).boundingBox())!;
+  for (const width of [1920, 1440, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (width === 1920) await login(page, "lead");
+    else await page.reload();
+    const header = (await page.locator("header").first().boundingBox())!;
+    // 좌우 폭 맞추기는 그린 뒤 측정으로 정해지니 자리 잡을 때까지 기다린다.
+    await expect
+      .poll(async () => {
+        const search = await box("이동하거나 검색하기");
+        return Math.abs(search.x + search.width / 2 - (header.x + header.width / 2));
+      }, { message: `width ${width}` })
+      .toBeLessThanOrEqual(2);
+    expect((await box("이동하거나 검색하기")).width, `width ${width}`).toBeGreaterThanOrEqual(200);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  for (const width of [1024, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.reload();
+    const nav = (await page.getByRole("navigation", { name: "프로젝트 메뉴", exact: true }).boundingBox())!;
+    const search = await box("이동하거나 검색하기");
+    expect(nav.x + nav.width, `width ${width}`).toBeLessThanOrEqual(search.x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test("좁은 화면: 상단 바는 한 줄이고, 메뉴 버튼 서랍과 프로젝트 전환(새 프로젝트)이 있다", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await login(page, "lead");
