@@ -415,6 +415,28 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     expect((await judgments(t.id))[0]).toMatchObject({ role: "recommender", stage: "recommend", status: "ok" });
   });
 
+  test("요청자가 대상을 정했으면 추천 모델을 부르지 않고, 판단 기록 없이 ready 턴(추천 없음)으로 간다", async () => {
+    const t = await atRecommend();
+    await db.update(tickets).set({ targetGroupId: w.group.id }).where(eq(tickets.id, t.id));
+    const runner = vi.fn();
+    await run(t, "recommend", { runRoleAgent: runner as never });
+    expect(runner).not.toHaveBeenCalled();
+    expect((await get(t.id)).status).toBe("awaiting_requester");
+    const turn = await lastTurn(t.id);
+    expect(turn).toMatchObject({ kind: "ready", stage: "recommend" });
+    expect(turn.payload).toEqual({ target: null, reason: "", evidence: [] });
+    expect((await judgments(t.id)).filter((j) => j.role === "recommender")).toEqual([]);
+  });
+
+  test("요청자가 사람을 정한 경우도 추천 모델을 부르지 않는다", async () => {
+    const t = await atRecommend();
+    await db.update(tickets).set({ targetUserId: w.dev.id }).where(eq(tickets.id, t.id));
+    const runner = vi.fn();
+    await run(t, "recommend", { runRoleAgent: runner as never });
+    expect(runner).not.toHaveBeenCalled();
+    expect((await lastTurn(t.id)).kind).toBe("ready");
+  });
+
   test("추천 대상이 프로젝트에서 빠진 사람 → ready 턴의 추천은 null", async () => {
     const t = await atRecommend();
     await run(t, "recommend", deps({ target: { kind: "user", userId: w.outsider.id }, reason: "이 분이 잘 알아요", evidence: [] }));
