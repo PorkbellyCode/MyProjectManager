@@ -25,6 +25,15 @@ const startsReview = (item: TimelineItem) => eventType(item) === "requestReview"
 /** 인터뷰 답을 보내 검토를 이어 가는 이벤트. 같은 검토의 일부라 검토 중이면 묶음 안에 둔다. */
 const continuesReview = (item: TimelineItem) => eventType(item) === "continueReview";
 
+/** 검토를 끝내는 이벤트 종류. 행위자가 사람이든 시스템이든 묶음은 여기서 닫힌다. */
+const ENDS_REVIEW = new Set(["submit", "withdraw", "close", "accept", "claim", "transfer", "hold", "resolve", "confirmFixed", "reopen", "reopenClosed"]);
+
+/** 토큰 합을 "약 6만"·"약 3천"으로. 9500 이상은 "10천"이 되지 않도록 만 단위로 쓴다. */
+export function tokensLabel(n: number): string {
+  if (n >= 9500) return `약 ${Math.round(n / 10000)}만`;
+  return `약 ${Math.max(1, Math.round(n / 1000))}천`;
+}
+
 function summarize(items: TimelineItem[]): AiReviewGroup {
   let judgments = 0;
   let rounds = 0;
@@ -64,6 +73,10 @@ export function groupTimeline(items: TimelineItem[]): TimelineEntry[] {
     const human = item.kind === "comment" || (item.kind === "event" && item.actor.kind === "user");
     if (reviewing && continuesReview(item)) {
       open.push(item);
+    } else if (item.kind === "event" && ENDS_REVIEW.has(eventType(item) ?? "")) {
+      flush();
+      out.push(item);
+      reviewing = false;
     } else if (human) {
       flush();
       out.push(item);

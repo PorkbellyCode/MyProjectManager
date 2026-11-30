@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { groupTimeline, type AiReviewGroup, type TimelineEntry } from "@/lib/tickets/timeline-groups";
+import { groupTimeline, tokensLabel, type AiReviewGroup, type TimelineEntry } from "@/lib/tickets/timeline-groups";
 import type { TimelineActor, TimelineItem } from "@/lib/tickets/timeline";
 
 let seq = 0;
@@ -126,5 +126,24 @@ describe("groupTimeline", () => {
 
   test("요청 직후 아무것도 없으면 묶음을 만들지 않는다", () => {
     expect(groupTimeline([ev(1, "requestReview"), ev(2, "withdraw")]).some(isGroup)).toBe(false);
+  });
+
+  test("시스템이 낸 종결 이벤트도 검토를 끝낸다(그 뒤 판단은 묶지 않는다)", () => {
+    const items = [ev(1, "requestReview"), judgment(2), ev(3, "close", { kind: "system" }), judgment(4)];
+    const out = groupTimeline(items);
+    expect(out.map(idOf)).toEqual(["judgment", "close", "group", "requestReview"]);
+  });
+});
+
+describe("tokensLabel", () => {
+  test.each([
+    [400, "약 1천"],
+    [3000, "약 3천"],
+    [9400, "약 9천"],
+    [9500, "약 1만"],
+    [9999, "약 1만"],
+    [58000, "약 6만"],
+  ])("%i -> %s", (n, label) => {
+    expect(tokensLabel(n)).toBe(label);
   });
 });

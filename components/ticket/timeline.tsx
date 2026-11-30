@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { josa } from "@/lib/ko";
 import type { TimelineItem } from "@/lib/tickets/timeline";
-import { groupTimeline, type AiReviewGroup } from "@/lib/tickets/timeline-groups";
+import { groupTimeline, tokensLabel, type AiReviewGroup } from "@/lib/tickets/timeline-groups";
 import type { GroupOption, PersonOption, TicketRefView } from "@/lib/tickets/detail";
 import type { CloseReason, ReviewStage, TicketStatus, Urgency, WithdrawKind } from "@/lib/db/schema/tickets";
 import type { MemberRole } from "@/lib/auth-roles";
@@ -350,13 +350,7 @@ const hidden = (item: TimelineItem) =>
 /** 처음에 보이는 최상위 행 수. 묶음은 1행으로 센다. */
 const VISIBLE_ROWS = 10;
 
-const hm = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
-
-/** 토큰 합을 "약 6만"·"약 3천"으로. */
-function tokensLabel(n: number): string {
-  if (n >= 10000) return `약 ${Math.round(n / 10000)}만`;
-  return `약 ${Math.max(1, Math.round(n / 1000))}천`;
-}
+const hm = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 
 function RowItem({ r, i }: { r: Row; i: number }) {
   return (
@@ -397,7 +391,7 @@ function RowItem({ r, i }: { r: Row; i: number }) {
 
 /** AI 검토 묶음 한 줄 요약. 제공자 이름은 묶음 안 판단 기록에서만 얻는다(추정 금지). */
 function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number }) {
-  const provider = g.items.find((it) => it.kind === "judgment")?.actor.provider;
+  const provider = g.items.find((it) => it.kind === "judgment" && it.actor.provider)?.actor.provider;
   const start = hm.format(g.from);
   const end = hm.format(g.to);
   const parts = [

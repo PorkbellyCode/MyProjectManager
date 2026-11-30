@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const toggle =
-  "group/fold flex w-full items-center gap-3.5 rounded-[10px] text-left outline-none transition-colors hover:bg-sunken focus-visible:ring-[3px] focus-visible:ring-ring/40";
+  "flex w-full items-center gap-3.5 rounded-[10px] text-left outline-none transition-colors hover:bg-sunken focus-visible:ring-[3px] focus-visible:ring-ring/40";
 
 /** AI 검토 묶음: 요약 줄(버튼)과, 펼치면 보이는 안쪽 행들. 기본은 접힘. `head`는 요약 줄 안쪽, `children`은 안쪽 행들(서버에서 그려 넘긴다). */
 export function AiReviewFold({ head, children }: { head: React.ReactNode; children: React.ReactNode }) {
