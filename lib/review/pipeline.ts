@@ -38,6 +38,7 @@ import {
 import { ConflictError, performAction, subscribe, TicketNotFoundError, type Ticket } from "@/lib/tickets/service";
 import { TransitionError, type ActorCtx } from "@/lib/tickets/state-machine";
 import type { Target } from "@/lib/tickets/targets";
+import { URGENCY_LABEL } from "@/lib/tickets/labels";
 
 export const FAILED_MESSAGE = "AI 검토에 실패했어요. 그대로 제출할 수 있어요.";
 const SYSTEM: ActorCtx = { userId: null, role: "system", groupIds: [] };
@@ -137,7 +138,7 @@ export async function requestReview(
 // ---------- 단계 실행 ----------
 
 export const ticketPrompt = (t: Ticket) =>
-  [`검토 중인 티켓 id: ${t.id}`, `제목: ${t.title}`, `분류: ${t.category}`, `긴급도: ${t.urgency}`, "", "본문:", t.body].join("\n");
+  [`검토 중인 티켓 id: ${t.id}`, `제목: ${t.title}`, `분류: ${t.category}`, `긴급도: ${URGENCY_LABEL[t.urgency]}`, "", "본문:", t.body].join("\n");
 
 export type JudgmentBase = {
   projectId: string;
