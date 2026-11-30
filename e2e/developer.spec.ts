@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { readSeed, seedTicket } from "./fixtures/seed";
+import { openHistory } from "./fixtures/history";
 
 // 개발자·리드 화면(Task 15). 티켓은 서비스로 바로 만들고(R4), 처리는 화면에서 한다.
 // 제목은 requester.spec ①의 제목("오늘 요약 항목이 또 두 번 보여요")과 낱말이 겹치지 않게 둔다: 가짜 AI의 중복 규칙이
@@ -68,7 +69,8 @@ test("① 그룹 큐 가져가기 → 보류 → 재개 → 처리 완료(PR) �
   await hold.getByRole("textbox", { name: "보류 사유" }).fill("디자인 확정을 기다려요");
   await hold.getByRole("button", { name: "보류하기" }).click();
   await expect(ticketStatus(fe.page)).toHaveText("보류");
-  await expect(fe.page.getByRole("region", { name: "활동" }).getByText("디자인 확정을 기다려요")).toBeVisible();
+  await openHistory(fe.page);
+  await expect(fe.page.getByRole("region", { name: "활동 이력" }).getByText("디자인 확정을 기다려요")).toBeVisible();
 
   await panel(fe.page).getByRole("button", { name: "재개" }).click();
   await expect(ticketStatus(fe.page)).toHaveText("진행중");
@@ -176,7 +178,8 @@ test("④ 개발자 종결 다이얼로그에 '안 하기로 함' 없음 → 제
   const propose = fe.page.getByRole("dialog", { name: "안 하기로 하자고 제안할까요?" });
   await propose.getByRole("textbox", { name: "제안 사유" }).fill("브랜드 가이드상 로고는 하나만 써요");
   await propose.getByRole("button", { name: "제안하기" }).click();
-  await expect(fe.page.getByRole("region", { name: "활동" }).getByText("브랜드 가이드상 로고는 하나만 써요")).toBeVisible();
+  await openHistory(fe.page);
+  await expect(fe.page.getByRole("region", { name: "활동 이력" }).getByText("브랜드 가이드상 로고는 하나만 써요")).toBeVisible();
 
   await openNotification(lead.page, t.title, "안 하기로 함 제안");
   await panel(lead.page).getByRole("button", { name: "종결" }).click();

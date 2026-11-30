@@ -90,3 +90,11 @@ export function groupTimeline(items: TimelineItem[]): TimelineEntry[] {
   flush();
   return out.reverse();
 }
+
+/** 시간순 타임라인에서 댓글을 따로 뗀다. 댓글은 대화 순서(오래된 것부터), 나머지는 활동 이력. 둘 다 입력 순서를 지킨다. */
+export function splitComments(items: TimelineItem[]): { history: TimelineItem[]; comments: TimelineItem[] } {
+  const history: TimelineItem[] = [];
+  const comments: TimelineItem[] = [];
+  for (const it of items) (it.kind === "comment" ? comments : history).push(it);
+  return { history, comments };
+}

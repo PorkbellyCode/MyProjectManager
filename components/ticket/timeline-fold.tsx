@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { fadeUpDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const toggle =
@@ -24,24 +25,32 @@ export function AiReviewFold({ head, children }: { head: React.ReactNode; childr
   );
 }
 
-/** 오래된 활동: 접힌 동안은 숨기고, 버튼으로 펼친다. 버튼은 목록 맨 아래. */
-export function OlderActivity({ count, children }: { count: number; children: React.ReactNode }) {
+/**
+ * 활동 이력 섹션: 머리(제목 + 개수 + 펼치기/접기 버튼)는 늘 보이고, 안쪽 목록은 기본 접힘.
+ * `children`(목록)은 서버에서 그려 넘긴다.
+ */
+export function HistorySection({ count, children }: { count: number; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   return (
-    <li className="flex flex-col">
-      <ol id={panel} hidden={!open} className="flex flex-col">
+    <section aria-label="활동 이력" className="rise flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-6" style={fadeUpDelay(3)}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">
+          활동 이력 <span className="font-normal text-muted-text">({count})</span>
+        </h2>
+        <button
+          type="button"
+          className="inline-flex items-center rounded-[8px] px-2.5 py-1 text-sm text-muted-text outline-none transition-colors hover:bg-sunken hover:text-text focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:min-h-11"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "접기" : "펼치기"}
+        </button>
+      </div>
+      <div id={panel} hidden={!open}>
         {children}
-      </ol>
-      <button
-        type="button"
-        className={cn(toggle, "justify-center py-2.5 text-sm text-muted-text hover:text-text")}
-        aria-expanded={open}
-        aria-controls={panel}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {open ? "이전 활동 접기" : `이전 활동 ${count}건 더 보기`}
-      </button>
-    </li>
+      </div>
+    </section>
   );
 }
