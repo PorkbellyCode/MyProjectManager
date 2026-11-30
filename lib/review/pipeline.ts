@@ -457,6 +457,19 @@ async function runInterviewStage(db: Db, t: Ticket, version: number, profile: Ag
 
 /** ④ 대상 추천. 결과는 `ready` 턴(추천 대상·이유·근거)이고, 추천이 없어도 같은 턴이다. */
 async function runRecommendStage(db: Db, t: Ticket, version: number, profile: AgentProfile, b: JudgmentBase, deps: ReviewDeps): Promise<void> {
+  // 요청자가 대상을 이미 정했으면 모델을 부르지 않는다(형준 결정: 토큰 절약, 판단 기록·타임라인 없음).
+  // 제출 준비 카드는 추천이 없으면 요청자가 고른 대상을 기본값으로 보여준다.
+  if (t.targetUserId || t.targetGroupId) {
+    try {
+      await db.transaction(async (tx) => {
+        await insertTurn(tx, t.id, "recommend", "ready", NO_RECOMMENDATION satisfies Recommendation, null);
+        await performAction(tx, { ticketId: t.id, expectedVersion: version, action: { type: "stageReady" }, actor: SYSTEM });
+      });
+    } catch (e) {
+      if (!isStale(e)) throw e;
+    }
+    return;
+  }
   const { run: res, rec } = await checkRecommendation(db, t, profile, deps);
   const done = { output: res.output, normalized: rec, evidence: rec.evidence, run: res };
   try {
