@@ -4,27 +4,19 @@ import { useState } from "react";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/admin/secret-input";
+import { SettingsCard } from "@/components/admin/settings-card";
+import { AiKeysCard, type AiKeyView } from "@/components/admin/ai-keys-card";
 import { Label } from "@/components/ui/label";
-import { setAccentDefaultAction, setDefaultProviderAction, setGithubTokenAction } from "@/app/p/[projectId]/admin/actions";
+import { setAccentDefaultAction, setDefaultProviderAction, setRepoAccessAction } from "@/app/p/[projectId]/admin/actions";
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import { AI_PROVIDERS, normalizeHex, providerAiTokens, providerPalette } from "@/lib/theme/accent";
 import type { ProjectSummary } from "@/lib/projects/admin";
 
-function Card({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-5">
-      <h3 id={id} className="text-[17px] font-semibold">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
 function ProviderCard({ projectId, project }: { projectId: string; project: ProjectSummary }) {
   const { execute, pending, error } = useTicketAction();
   return (
-    <Card title="기본 AI 제공자" id="provider-h">
+    <SettingsCard title="기본 AI 제공자" id="provider-h">
       <RadioGroupPrimitive.Root
         aria-labelledby="provider-h"
         value={project.defaultProvider}
@@ -48,7 +40,7 @@ function ProviderCard({ projectId, project }: { projectId: string; project: Proj
           {error}
         </p>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
@@ -58,11 +50,11 @@ function AccentCard({ projectId, project }: { projectId: string; project: Projec
   const fallback = providerPalette(project.defaultProvider).accent;
   const valid = normalizeHex(hex);
   return (
-    <Card title="프로젝트 기본 강조색" id="accent-h">
+    <SettingsCard title="프로젝트 기본 강조색" id="accent-h">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-2">
           <Label htmlFor="accent-hex">강조색 (#RRGGBB)</Label>
-          <Input id="accent-hex" value={hex} placeholder={fallback} onChange={(e) => { setHex(e.target.value); setError(null); }} className="w-40 font-mono" />
+          <Input id="accent-hex" name="accent-hex" autoComplete="off" value={hex} placeholder={fallback} onChange={(e) => { setHex(e.target.value); setError(null); }} className="w-40 font-mono" />
         </div>
         <span aria-hidden="true" className="size-10 rounded-lg border border-line" style={{ background: valid ?? fallback }} />
         <Button type="button" disabled={pending || !valid} onClick={() => void execute(() => setAccentDefaultAction(projectId, { hex: hex.trim() }), { success: "강조색을 저장했어요." })}>
@@ -83,56 +75,79 @@ function AccentCard({ projectId, project }: { projectId: string; project: Projec
           {error}
         </p>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
-function TokenCard({ projectId, project }: { projectId: string; project: ProjectSummary }) {
-  const { execute, pending, error } = useTicketAction();
+const SEGMENT_ITEM =
+  "inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm text-muted-text outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=checked]:border-brand data-[state=checked]:bg-brand-sel data-[state=checked]:font-medium data-[state=checked]:text-text";
+
+function RepoAccessCard({ projectId, project }: { projectId: string; project: ProjectSummary }) {
+  const { execute, pending, error, setError } = useTicketAction();
+  const [visibility, setVisibility] = useState<"public" | "private">(project.repoVisibility);
   const [token, setToken] = useState("");
+  // 비공개로 바꾸려면 토큰이 필요하고, 이미 비공개면 토큰을 새로 넣을 때만 저장한다. 공개로 돌리는 건 지금이 비공개일 때만.
+  const canSave = visibility === "private" ? !!token.trim() : project.repoVisibility === "private";
   return (
-    <Card title="GitHub 토큰" id="token-h">
-      <p className="text-sm">
-        상태: <strong data-testid="token-status">{project.hasGithubToken ? "토큰 등록됨" : "없음"}</strong>
-        <span className="ml-2 text-muted-text">{project.repoUrl.replace("https://github.com/", "")}</span>
-      </p>
-      <div className="flex flex-wrap items-end gap-3">
+    <SettingsCard title="GitHub 레포" id="repo-access-h">
+      <p className="text-sm text-muted-text">{project.repoUrl.replace("https://github.com/", "")}</p>
+      <RadioGroupPrimitive.Root
+        aria-label="레포 공개 여부"
+        value={visibility}
+        disabled={pending}
+        onValueChange={(v) => {
+          setVisibility(v as "public" | "private");
+          setError(null);
+        }}
+        className="flex flex-wrap gap-2"
+      >
+        <RadioGroupPrimitive.Item value="public" className={SEGMENT_ITEM}>
+          공개 레포
+        </RadioGroupPrimitive.Item>
+        <RadioGroupPrimitive.Item value="private" className={SEGMENT_ITEM}>
+          비공개 레포
+        </RadioGroupPrimitive.Item>
+      </RadioGroupPrimitive.Root>
+      {visibility === "private" && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor="token-input">{project.hasGithubToken ? "새 토큰으로 바꾸기" : "토큰 등록"}</Label>
-          <Input id="token-input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="w-72" />
+          <Label htmlFor="token-input">{project.hasGithubToken ? "새 토큰으로 바꾸기" : "GitHub 토큰"}</Label>
+          <SecretInput id="token-input" value={token} placeholder={project.hasGithubToken ? "등록됨 · 바꿀 때만 입력" : "읽기 권한이 있는 토큰"} onChange={(e) => setToken(e.target.value)} className="w-72" />
+          <p className="text-sm text-muted-text">
+            상태: <strong data-testid="token-status">{project.hasGithubToken ? "토큰 등록됨" : "없음"}</strong> · 저장한 토큰은 암호화되고, 다시 보여주지 않아요.
+          </p>
         </div>
+      )}
+      {visibility === "public" && <p className="text-sm text-muted-text">공개 레포는 토큰 없이 읽어요. 비공개에서 바꾸면 저장된 토큰은 지워져요.</p>}
+      <div>
         <Button
           type="button"
-          disabled={pending || !token.trim()}
-          onClick={() => void execute(() => setGithubTokenAction(projectId, { token }), { success: "토큰을 저장했어요.", onSuccess: () => setToken("") })}
+          disabled={pending || !canSave}
+          onClick={() =>
+            void execute(() => setRepoAccessAction(projectId, visibility === "public" ? { visibility } : { visibility, token: token.trim() || null }), {
+              success: "레포 설정을 저장했어요.",
+              onSuccess: () => setToken(""),
+            })
+          }
         >
-          저장
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending || !project.hasGithubToken}
-          onClick={() => void execute(() => setGithubTokenAction(projectId, { token: null }), { success: "토큰을 지웠어요." })}
-        >
-          지우기
+          {pending ? "확인하는 중…" : "저장"}
         </Button>
       </div>
-      <p className="text-sm text-muted-text">저장한 토큰은 암호화되고, 다시 보여주지 않아요.</p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-    </Card>
+    </SettingsCard>
   );
 }
 
-export function ProjectSettings({ projectId, project }: { projectId: string; project: ProjectSummary }) {
+export function ProjectSettings({ projectId, project, aiKeys }: { projectId: string; project: ProjectSummary; aiKeys: AiKeyView[] }) {
   return (
     <div className="flex flex-col gap-6">
+      <AiKeysCard projectId={projectId} keys={aiKeys} defaultProvider={project.defaultProvider} />
       <ProviderCard projectId={projectId} project={project} />
       <AccentCard projectId={projectId} project={project} />
-      <TokenCard projectId={projectId} project={project} />
+      <RepoAccessCard projectId={projectId} project={project} />
     </div>
   );
 }

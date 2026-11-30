@@ -25,6 +25,7 @@ import { MissingAiKeyError } from "@/lib/ai/registry";
 import { encrypt } from "@/lib/crypto";
 import { enqueue } from "@/lib/jobs/queue";
 import { parseRepoUrl } from "@/lib/repo/sources/github";
+import { verifyRepoToken } from "@/lib/repo/verify-token";
 import { AI_PROVIDERS, normalizeHex } from "@/lib/theme/accent";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
 
@@ -56,6 +57,7 @@ export type CreateProjectInput = {
   name: string;
   repoUrl: string;
   githubToken?: string | null;
+  repoVisibility?: "public" | "private";
   creatorId: string;
   defaultProvider?: AiProvider;
 };
@@ -71,7 +73,8 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
   const repoUrl = normalizeRepoUrl(input.repoUrl);
   const provider = input.defaultProvider ?? "anthropic";
   if (!AI_PROVIDERS.includes(provider)) throw new ProjectRuleError("AI 제공자를 확인해 주세요.");
-  const token = input.githubToken?.trim();
+  const repoVisibility = input.repoVisibility ?? (input.githubToken?.trim() ? "private" : "public");
+  const token = repoVisibility === "private" ? input.githubToken?.trim() : undefined;
 
   const project = await db.transaction(async (tx) => {
     const orgId = randomUUID();
@@ -85,6 +88,7 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
         name,
         repoUrl,
         githubTokenEnc: token ? encrypt(token) : null,
+        repoVisibility,
         defaultProvider: provider,
         isDemo: false,
       })
@@ -302,13 +306,35 @@ export async function setAccentDefault(db: Db, projectId: string, hex: string | 
   await db.update(projects).set({ accentDefault: value }).where(eq(projects.id, projectId));
 }
 
-/** GitHub 토큰을 암호화해 저장하거나(null이면) 지운다. 평문은 어디에도 남기지 않는다. */
-export async function setGithubToken(db: Db, projectId: string, token: string | null): Promise<void> {
-  const t = token?.trim();
-  await db
-    .update(projects)
-    .set({ githubTokenEnc: t ? encrypt(t) : null })
-    .where(eq(projects.id, projectId));
+export type RepoAccessInput = { visibility: "public" } | { visibility: "private"; token: string | null };
+export type RepoTokenVerifier = (repoUrl: string, token: string) => Promise<"ok" | "rejected" | "unavailable">;
+
+/**
+ * 레포 공개 여부와 GitHub 토큰. public이면 토큰을 지운다. private+토큰은 레포를 실제로 읽을 수 있는지 확인한 뒤 암호화해 저장하고,
+ * private+null은 기존 토큰을 그대로 둔다(없으면 오류). 평문은 어디에도 남기지 않는다.
+ */
+export async function setRepoAccess(
+  db: Db,
+  projectId: string,
+  input: RepoAccessInput,
+  verify: RepoTokenVerifier = verifyRepoToken,
+): Promise<void> {
+  const [p] = await db.select({ repoUrl: projects.repoUrl, githubTokenEnc: projects.githubTokenEnc }).from(projects).where(eq(projects.id, projectId));
+  if (!p) throw new ProjectRuleError("프로젝트를 찾을 수 없어요.");
+  if (input.visibility === "public") {
+    await db.update(projects).set({ repoVisibility: "public", githubTokenEnc: null }).where(eq(projects.id, projectId));
+    return;
+  }
+  const token = input.token?.trim();
+  if (!token) {
+    if (!p.githubTokenEnc) throw new ProjectRuleError("비공개 레포에는 토큰이 필요해요.");
+    await db.update(projects).set({ repoVisibility: "private" }).where(eq(projects.id, projectId));
+    return;
+  }
+  const result = await verify(p.repoUrl, token);
+  if (result === "rejected") throw new ProjectRuleError("토큰으로 레포를 읽을 수 없어요.");
+  if (result !== "ok") throw new ProjectRuleError("지금은 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요.");
+  await db.update(projects).set({ repoVisibility: "private", githubTokenEnc: encrypt(token) }).where(eq(projects.id, projectId));
 }
 
 /** 레포 분석이 이미 대기·진행 중인지. */

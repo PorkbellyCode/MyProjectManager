@@ -94,7 +94,11 @@ test("④ 이메일로 초대하면 다른 브라우저로 가입해 요청자�
   const seed = readSeed();
   await login(page, "lead");
   await page.goto(`/p/${seed.claudeProject.id}/admin/settings`);
-  await expect(page.getByText("AI 키 등록은 3차에 열려요. 지금은 시연 프로젝트에서만 AI가 동작해요.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI API 키" })).toBeVisible();
+  await expect(page.getByText("AI 키 등록은 3차에 열려요")).toHaveCount(0);
+  // 공개 레포가 기본이라 토큰 칸이 없고, 비공개로 바꾸면 나타난다.
+  await expect(page.getByTestId("token-status")).toHaveCount(0);
+  await page.getByRole("radio", { name: "비공개 레포", exact: true }).click();
   await expect(page.getByTestId("token-status")).toHaveText("없음");
 
   // 멤버·초대 섹션으로 옮긴다. 내 행은 (나)로 표시되고 역할 변경·제외가 막혀 있다.
@@ -192,4 +196,60 @@ test("⑤ 요청자는 /admin이 403이고 /repo는 열리지만 '다시 분석'
   await page.goto(`/p/${newProjectId}/admin`);
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "권한이 없어요" })).toHaveCount(0);
+});
+
+test("⑥ AI 키: 저장하면 끝 4자리만 보이고 입력 칸이 비며, 잘못된 키는 거절되고, 삭제는 인라인 2단계다", async ({ page }) => {
+  await login(page, "lead");
+  await page.goto(`/p/${newProjectId}/admin/settings`);
+  await page.waitForLoadState("networkidle");
+  const input = page.getByLabel("Claude API 키");
+  await expect(input).toHaveAttribute("autocomplete", "new-password");
+  await expect(input).toHaveAttribute("type", "password");
+  await expect(page.getByLabel("강조색 (#RRGGBB)")).toHaveAttribute("autocomplete", "off");
+
+  // 잘못된 키는 거절 문구, 입력 칸은 그대로 남아 다시 시도할 수 있다.
+  await input.fill("sk-wrong");
+  await page.getByRole("button", { name: "저장" }).first().click();
+  await expect(page.getByRole("alert").filter({ hasText: "키가 올바르지 않거나 권한이 없어요." })).toBeVisible();
+  await expect(page.getByTestId("key-status-anthropic")).toHaveCount(0);
+
+  await input.fill("fake-e2e-9999");
+  await page.getByRole("button", { name: "저장" }).first().click();
+  const status = page.getByTestId("key-status-anthropic");
+  await expect(status).toContainText("…9999 등록됨");
+  await expect(status).toContainText("확인");
+  await expect(page.getByText("fake-e2e-9999")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("fake-e2e-9999");
+  // 기본 제공자(Claude) 줄에 "기본" 배지, 입력 칸은 사라지고 새로고침해도 평문은 없다.
+  await expect(page.locator('[data-provider="anthropic"]').getByText("기본", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Claude API 키")).toHaveCount(0);
+  await shot(page, "task-4-ai-keys.png");
+
+  // 교체를 누르면 빈 입력 칸이 다시 열린다(저장 전에는 이전 값이 없다).
+  await page.getByRole("button", { name: "Claude 키 교체" }).click();
+  await expect(page.getByLabel("Claude API 키")).toHaveValue("");
+  await page.getByRole("button", { name: "취소" }).click();
+
+  // 삭제: 첫 클릭은 "정말 삭제"로 바뀔 뿐이고 아무것도 지우지 않는다. 대화상자는 뜨지 않는다.
+  page.on("dialog", () => {
+    throw new Error("대화상자를 쓰면 안 돼요");
+  });
+  await page.getByRole("button", { name: "Claude 키 삭제" }).click();
+  await expect(status).toBeVisible();
+  await page.getByRole("button", { name: "Claude 키 정말 삭제" }).click();
+  await expect(page.getByLabel("Claude API 키")).toBeVisible();
+  await expect(page.getByTestId("key-status-anthropic")).toHaveCount(0);
+});
+
+test("⑦ 새 프로젝트 폼: 공개가 기본이고 비공개를 고르면 토큰 칸이 나오며 자동완성이 막혀 있다", async ({ page }) => {
+  await login(page, "lead");
+  await page.goto("/projects/new");
+  await expect(page.getByRole("radio", { name: "공개 레포", exact: true })).toBeChecked();
+  await expect(page.getByLabel("GitHub 토큰")).toHaveCount(0);
+  await page.getByRole("radio", { name: "비공개 레포", exact: true }).click();
+  await expect(page.getByLabel("GitHub 토큰")).toHaveAttribute("autocomplete", "new-password");
+  await page.getByLabel("프로젝트 이름").fill("비공개 시도");
+  await page.getByLabel("GitHub 주소").fill("https://github.com/acme/secret-app");
+  await page.getByRole("button", { name: "프로젝트 만들기" }).click();
+  await expect(page.getByText("비공개 레포에는 토큰이 필요해요.")).toBeVisible();
 });

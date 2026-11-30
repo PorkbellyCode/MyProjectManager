@@ -101,6 +101,14 @@ test("직접 입력한 강조색이 적용되고 잘못된 값은 거절한다",
   await hex.fill("#7C3AED");
   await hex.press("Enter");
   await expect.poll(() => bg(page)).toBe("rgb(124, 58, 237)");
+  // 개인 강조색은 사용자 설정으로 남는다. 다음 테스트(④)가 프로젝트 기본색을 보도록 저장이 끝난 뒤 되돌린다.
+  await page.reload();
+  expect(await bg(page)).toBe("rgb(124, 58, 237)");
+  await openProfile(page);
+  await page.getByRole("button", { name: "프로젝트 기본값으로" }).click();
+  await expect.poll(() => bg(page)).toBe(CLAUDE_LIGHT);
+  await page.reload();
+  expect(await bg(page)).toBe(CLAUDE_LIGHT);
 });
 
 test("④ 프로젝트 기본 제공자가 google이면 기본 강조색은 #1D4ED8이다", async ({ page }) => {

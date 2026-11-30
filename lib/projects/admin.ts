@@ -23,6 +23,7 @@ export type ProjectSummary = {
   defaultProvider: AiProvider;
   accentDefault: string | null;
   hasGithubToken: boolean;
+  repoVisibility: "public" | "private";
 };
 
 export async function getProjectSummary(db: Db, projectId: string): Promise<ProjectSummary | null> {
@@ -36,6 +37,7 @@ export async function getProjectSummary(db: Db, projectId: string): Promise<Proj
     defaultProvider: p.defaultProvider,
     accentDefault: p.accentDefault,
     hasGithubToken: !!p.githubTokenEnc,
+    repoVisibility: p.repoVisibility,
   };
 }
 

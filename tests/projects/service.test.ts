@@ -30,7 +30,7 @@ import {
   requestReanalysis,
   setAccentDefault,
   setDefaultProvider,
-  setGithubToken,
+  setRepoAccess,
   upsertDomainDoc,
 } from "@/lib/projects/service";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
@@ -221,12 +221,43 @@ describe("설정", () => {
     await expect(setDefaultProvider(db, projectId, "nope" as never)).rejects.toThrow(ProjectRuleError);
   });
 
-  test("setGithubToken: 암호화 저장, null이면 지움", async () => {
-    await setGithubToken(db, projectId, "  new-token ");
-    const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
-    expect(decrypt(p.githubTokenEnc!)).toBe("new-token");
-    await setGithubToken(db, projectId, null);
-    expect((await db.select().from(projects).where(eq(projects.id, projectId)))[0].githubTokenEnc).toBeNull();
+  describe("setRepoAccess", () => {
+    const ok = async () => "ok" as const;
+    const bad = async () => "rejected" as const;
+    const row = async () => (await db.select().from(projects).where(eq(projects.id, projectId)))[0];
+
+    test("private + 유효한 토큰은 암호화해 저장하고 공개 여부를 private으로", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "  ghp_new " }, ok);
+      const p = await row();
+      expect(p.repoVisibility).toBe("private");
+      expect(p.githubTokenEnc).not.toContain("ghp_new");
+      expect(decrypt(p.githubTokenEnc!)).toBe("ghp_new");
+    });
+
+    test("private+null은 기존 토큰 유지, 없으면 오류", async () => {
+      const before = (await row()).githubTokenEnc;
+      await setRepoAccess(db, projectId, { visibility: "private", token: null }, bad);
+      expect((await row()).githubTokenEnc).toBe(before);
+      await db.update(projects).set({ githubTokenEnc: null, repoVisibility: "public" }).where(eq(projects.id, projectId));
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: null }, ok)).rejects.toThrow("비공개 레포에는 토큰이 필요해요.");
+      expect((await row()).repoVisibility).toBe("public");
+    });
+
+    test("private+잘못된 토큰은 저장 안 함", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "good" }, ok);
+      const before = await row();
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: "bad" }, bad)).rejects.toThrow("토큰으로 레포를 읽을 수 없어요.");
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: "bad" }, bad)).rejects.toBeInstanceOf(ProjectRuleError);
+      expect((await row()).githubTokenEnc).toBe(before.githubTokenEnc);
+    });
+
+    test("public으로 바꾸면 토큰 삭제", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "tok" }, ok);
+      await setRepoAccess(db, projectId, { visibility: "public" }, bad);
+      const p = await row();
+      expect(p.repoVisibility).toBe("public");
+      expect(p.githubTokenEnc).toBeNull();
+    });
   });
 
   test("upsertDomainDoc: 같은 제목이면 갱신", async () => {
