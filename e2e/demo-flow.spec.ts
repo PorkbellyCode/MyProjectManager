@@ -33,6 +33,12 @@ const ticketStatus = (page: Page) => page.getByRole("status", { name: "티켓 �
 const panel = (page: Page) => page.getByRole("region", { name: "처리" });
 const activity = (page: Page) => page.getByRole("region", { name: "활동" });
 
+// 활동은 AI 검토 묶음과 오래된 활동이 접혀 있다. 안쪽 행을 확인하기 전에 접힌 것을 모두 펼친다.
+async function expandActivity(page: Page) {
+  const folded = activity(page).locator('button[aria-expanded="false"]:visible');
+  while ((await folded.count()) > 0) await folded.first().click();
+}
+
 async function shot(page: Page, name: string) {
   await page.waitForTimeout(600); // 등장 애니메이션이 끝난 뒤 찍는다(스크린샷 전용)
   await page.screenshot({ path: path.join(SCREENS, name), fullPage: true });
@@ -160,6 +166,7 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
   await lead.page.goto(`/p/${projectId}/tickets/${firstTicketId}`);
   await expect(ticketStatus(lead.page)).toHaveText("종결");
   const log = activity(lead.page);
+  await expandActivity(lead.page);
   await expect(log.getByText("라운드 1 질문 3개를 드렸어요")).toBeVisible();
   await expect(log.getByText("라운드 2 질문 1개를 드렸어요")).toBeVisible();
   await expect(log.getByText("맡을 곳을 추천했어요 · AI 기능 그룹")).toBeVisible();

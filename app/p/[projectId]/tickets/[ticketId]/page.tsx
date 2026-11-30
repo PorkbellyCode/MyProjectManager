@@ -208,18 +208,18 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
 
         <section aria-label="활동" className="rise flex flex-col gap-2" style={fadeUpDelay(3)}>
           <h2 className="mb-2 text-[15px] font-semibold">활동</h2>
-          <Timeline
-            items={d.timeline}
-            projectId={d.project.id}
-            repoUrl={d.project.repoUrl}
-            people={d.people}
-            groups={d.groups}
-            refs={d.refs}
-            viewerRole={d.viewer.role}
-            traceBase={staff ? traceBase : null}
-          />
+          <CommentBox projectId={d.project.id} ticketId={t.id} />
           <div className="mt-4">
-            <CommentBox projectId={d.project.id} ticketId={t.id} />
+            <Timeline
+              items={d.timeline}
+              projectId={d.project.id}
+              repoUrl={d.project.repoUrl}
+              people={d.people}
+              groups={d.groups}
+              refs={d.refs}
+              viewerRole={d.viewer.role}
+              traceBase={staff ? traceBase : null}
+            />
           </div>
         </section>
       </article>

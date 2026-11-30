@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { josa } from "@/lib/ko";
 import type { TimelineItem } from "@/lib/tickets/timeline";
+import { groupTimeline, tokensLabel, type AiReviewGroup } from "@/lib/tickets/timeline-groups";
 import type { GroupOption, PersonOption, TicketRefView } from "@/lib/tickets/detail";
 import type { CloseReason, ReviewStage, TicketStatus, Urgency, WithdrawKind } from "@/lib/db/schema/tickets";
 import type { MemberRole } from "@/lib/auth-roles";
@@ -17,6 +18,7 @@ import { aiScopeStyle, providerName, Sparkle } from "@/components/review/ai-fram
 import { EvidenceLink, type EvidenceItem } from "@/components/review/evidence";
 import { TicketChip } from "./ticket-chip";
 import { MarkdownView } from "./markdown";
+import { AiReviewFold, OlderActivity } from "./timeline-fold";
 
 type Ctx = {
   projectId: string;
@@ -334,62 +336,118 @@ function commentRow(item: TimelineItem): Row {
   };
 }
 
+const toRow = (item: TimelineItem, ctx: Ctx): Row | null => {
+  if (item.kind === "event") return eventRow(item, ctx);
+  if (item.kind === "judgment") return judgmentRow(item, ctx);
+  if (item.kind === "review_turn") return turnRow(item, ctx);
+  return commentRow(item);
+};
+
+/** 화면에 그려지지 않는 이벤트(단계 변경·댓글 알림)는 묶거나 셈하기 전에 뺀다. */
+const hidden = (item: TimelineItem) =>
+  item.kind === "event" && ((item.data as { type?: string }).type === "review_stage_changed" || (item.data as { type?: string }).type === "commented");
+
+/** 처음에 보이는 최상위 행 수. 묶음은 1행으로 센다. */
+const VISIBLE_ROWS = 10;
+
+const hm = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
+
+function RowItem({ r, i }: { r: Row; i: number }) {
+  return (
+    <li className={cn("rise flex gap-3.5 py-3", r.ai && "ai-scope")} style={{ ...(r.ai ? aiScopeStyle(r.provider) : undefined), ...listStagger(i, 0.03) }}>
+      <div
+        aria-hidden
+        className={cn(
+          "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+          r.ai ? "bg-ai-tint text-ai-text ring-1 ring-ai-ring" : r.system ? "bg-sunken text-faint" : "bg-sunken text-text",
+        )}
+      >
+        {r.ai ? <Sparkle className="size-3.5" /> : r.system ? <span className="size-1.5 rounded-full bg-faint" /> : r.initial}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+          <span className={cn("font-semibold", r.ai ? "text-ai-text" : r.system ? "text-muted-text" : "text-text")}>
+            {r.ai && <span className="sr-only">AI </span>}
+            {r.who}
+          </span>
+          <span className="text-muted-text">{r.what}</span>
+          <time dateTime={r.at.toISOString()} className="font-mono text-xs text-faint">
+            {fmt.format(r.at)}
+          </time>
+          {r.trace && (
+            <a href={r.trace} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-ai-text underline underline-offset-2">
+              실행 추적 보기
+              <ExternalLink className="size-3" aria-hidden />
+            </a>
+          )}
+        </div>
+        {r.body && (
+          <div className={cn("rounded-[10px] px-3.5 py-3 text-sm leading-[1.7]", r.ai ? "border border-ai-ring bg-ai-tint" : "bg-sunken")}>{r.body}</div>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** AI 검토 묶음 한 줄 요약. 제공자 이름은 묶음 안 판단 기록에서만 얻는다(추정 금지). */
+function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number }) {
+  const provider = g.items.find((it) => it.kind === "judgment" && it.actor.provider)?.actor.provider;
+  const start = hm.format(g.from);
+  const end = hm.format(g.to);
+  const parts = [
+    g.judgments > 0 ? `판단 ${g.judgments}건` : null,
+    g.rounds > 0 ? `인터뷰 ${g.rounds}라운드` : null,
+    g.tokens != null ? `토큰 ${tokensLabel(g.tokens)}` : null,
+  ].filter(Boolean);
+  const rows = g.items.map((it) => toRow(it, ctx)).filter((r): r is Row => r !== null);
+  return (
+    <li className="rise ai-scope flex flex-col" style={{ ...aiScopeStyle(provider), ...listStagger(i, 0.03) }}>
+      <AiReviewFold
+        head={
+          <>
+            <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ai-tint text-ai-text ring-1 ring-ai-ring">
+              <Sparkle className="size-3.5" />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+              <span className="font-semibold text-ai-text">
+                <span className="sr-only">AI </span>
+                {providerName(provider) ?? "AI"}
+              </span>
+              <span className="text-muted-text">{["AI 검토", ...parts].join(" · ")}</span>
+              {g.failed && <span className="font-medium text-destructive">실패</span>}
+              <span className="font-mono text-xs text-faint">{start === end ? start : `${start}–${end}`}</span>
+            </div>
+          </>
+        }
+      >
+        {rows.map((r, k) => (
+          <RowItem key={r.key} r={r} i={k} />
+        ))}
+      </AiReviewFold>
+    </li>
+  );
+}
+
 /**
- * 티켓 활동 전체(이벤트·AI 판단·검토 카드·댓글). AI 항목은 원 안의 ✦ + 제공자 이름 + 연한 바탕(디자인 규칙 4),
+ * 티켓 활동 전체(이벤트·AI 판단·검토 카드·댓글), 최신순. 한 번의 AI 검토는 한 줄 요약으로 묶여 접혀 있고(펼치면 진행 순서),
+ * 최상위 10행을 넘는 오래된 활동은 "이전 활동 N건 더 보기"로 접는다. AI 항목은 원 안의 ✦ + 제공자 이름 + 연한 바탕(디자인 규칙 4),
  * 사람은 이름 첫 글자. 리드·개발자에게는 판단의 지시사항 버전·토큰과 (있으면) "실행 추적 보기"가 보인다.
  */
 export function Timeline({ items, ...ctx }: Ctx & { items: TimelineItem[] }) {
-  const rows = items
-    .map((item) => {
-      if (item.kind === "event") return eventRow(item, ctx);
-      if (item.kind === "judgment") return judgmentRow(item, ctx);
-      if (item.kind === "review_turn") return turnRow(item, ctx);
-      return commentRow(item);
-    })
-    .filter((r): r is Row => r !== null);
+  const entries = groupTimeline(items.filter((it) => !hidden(it)));
+  if (entries.length === 0) return <p className="text-sm text-faint">아직 활동이 없어요.</p>;
 
-  if (rows.length === 0) return <p className="text-sm text-faint">아직 활동이 없어요.</p>;
+  const render = (e: (typeof entries)[number], i: number) => {
+    if (e.kind === "ai_review") return <ReviewGroupItem key={e.items[0].data.id} g={e} ctx={ctx} i={i} />;
+    const r = toRow(e, ctx);
+    return r ? <RowItem key={r.key} r={r} i={i} /> : null;
+  };
+  const older = entries.slice(VISIBLE_ROWS);
 
   return (
     <ol className="flex flex-col">
-      {rows.map((r, i) => (
-        <li
-          key={r.key}
-          className={cn("rise flex gap-3.5 py-3", r.ai && "ai-scope")}
-          style={{ ...(r.ai ? aiScopeStyle(r.provider) : undefined), ...listStagger(i, 0.03) }}
-        >
-          <div
-            aria-hidden
-            className={cn(
-              "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-              r.ai ? "bg-ai-tint text-ai-text ring-1 ring-ai-ring" : r.system ? "bg-sunken text-faint" : "bg-sunken text-text",
-            )}
-          >
-            {r.ai ? <Sparkle className="size-3.5" /> : r.system ? <span className="size-1.5 rounded-full bg-faint" /> : r.initial}
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-              <span className={cn("font-semibold", r.ai ? "text-ai-text" : r.system ? "text-muted-text" : "text-text")}>
-                {r.ai && <span className="sr-only">AI </span>}
-                {r.who}
-              </span>
-              <span className="text-muted-text">{r.what}</span>
-              <time dateTime={r.at.toISOString()} className="font-mono text-xs text-faint">
-                {fmt.format(r.at)}
-              </time>
-              {r.trace && (
-                <a href={r.trace} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-ai-text underline underline-offset-2">
-                  실행 추적 보기
-                  <ExternalLink className="size-3" aria-hidden />
-                </a>
-              )}
-            </div>
-            {r.body && (
-              <div className={cn("rounded-[10px] px-3.5 py-3 text-sm leading-[1.7]", r.ai ? "border border-ai-ring bg-ai-tint" : "bg-sunken")}>{r.body}</div>
-            )}
-          </div>
-        </li>
-      ))}
+      {entries.slice(0, VISIBLE_ROWS).map(render)}
+      {older.length > 0 && <OlderActivity count={older.length}>{older.map((e, i) => render(e, i))}</OlderActivity>}
     </ol>
   );
 }
