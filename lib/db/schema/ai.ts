@@ -10,7 +10,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
-import { projects } from "./projects";
+import { type AiProvider, projects } from "./projects";
 import type { RepoFacts } from "@/lib/repo/source";
 import type { RepoOverview } from "@/lib/agents/repo-analyst";
 import { type ReviewStage, tickets } from "./tickets";
@@ -94,4 +94,25 @@ export const repoSnapshots = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [index("repo_snapshots_project_idx").on(t.projectId, t.createdAt)],
+);
+
+/** 프로젝트별 AI 제공자 키. 암호문(AAD 결합)만 저장하고, 검증에 성공한 키만 들어온다. */
+export const projectAiKeys = pgTable(
+  "project_ai_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<AiProvider>().notNull(),
+    keyEnc: text("key_enc").notNull(),
+    keyLast4: text("key_last4").notNull(),
+    verifiedAt: timestamp("verified_at").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [unique("project_ai_keys_project_provider_unique").on(t.projectId, t.provider)],
 );

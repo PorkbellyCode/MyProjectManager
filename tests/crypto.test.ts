@@ -23,4 +23,14 @@ describe("crypto", () => {
     expect(() => parseKey("short")).toThrow(/32바이트/);
     expect(parseKey(Buffer.alloc(32, 1).toString("base64")).length).toBe(32);
   });
+  test("aad가 같아야 복호화된다", () => {
+    const e = encrypt("k", { aad: "a" });
+    expect(decrypt(e, { aad: "a" })).toBe("k");
+    expect(() => decrypt(e, { aad: "b" })).toThrow();
+    expect(() => decrypt(e)).toThrow();
+  });
+  test("aad 없는 기존 값은 그대로 복호화", () => {
+    expect(decrypt(encrypt("legacy"))).toBe("legacy");
+    expect(() => decrypt(encrypt("legacy"), { aad: "a" })).toThrow();
+  });
 });
