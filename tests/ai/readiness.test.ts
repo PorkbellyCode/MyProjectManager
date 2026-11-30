@@ -67,4 +67,13 @@ describe("getAiReadiness", () => {
     expect(r.ticketReview.ok).toBe(true);
     await expect(requireAiReady(db, p, "repoAnalysis")).rejects.toMatchObject({ provider: "openai" });
   });
+
+  test("프로필이 없으면 준비 안 됨, 예외 없음", async () => {
+    const id = (await makeProject(db, auth, "r-noprofile", userId, { defaultProvider: "anthropic" })).project.id;
+    const r = await getAiReadiness(db, id);
+    expect(r.ticketReview.ok).toBe(false);
+    expect(r.repoAnalysis.ok).toBe(false);
+    expect(r.ticketReview.missing).toEqual([]);
+    await expect(requireAiReady(db, id, "ticketReview")).rejects.toThrow();
+  });
 });

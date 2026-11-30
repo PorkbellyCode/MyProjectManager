@@ -28,7 +28,7 @@ async function NewTicket({ params }: { params: PageProps<"/p/[projectId]/tickets
           ? `${ctx.project.name}에 요청을 보내요. 빠진 정보가 있으면 AI가 몇 가지만 물어볼게요.`
           : `${ctx.project.name}에 요청을 보내요.`
       }>
-      <TicketForm projectId={ctx.project.id} aiAvailable={ctx.project.aiAvailable} targets={ctx.targets} />
+      <TicketForm projectId={ctx.project.id} aiAvailable={ctx.project.aiAvailable} isLead={ctx.viewerRole === "lead"} targets={ctx.targets} />
     </PageFrame>
   );
 }

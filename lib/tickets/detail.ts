@@ -47,6 +47,7 @@ export async function listTargetOptions(db: Db, projectId: string): Promise<Targ
 
 export type NewTicketContext = {
   project: { id: string; name: string; aiAvailable: boolean; provider: AiProvider };
+  viewerRole: MemberRole;
   targets: TargetOptions;
 };
 
@@ -61,7 +62,7 @@ export async function getNewTicketContext(db: Db, projectId: string, userId: str
     getAiReadiness(db, projectId),
   ]);
   if (!p) return null;
-  return { project: { id: p.id, name: p.name, aiAvailable: readiness.ticketReview.ok, provider: p.defaultProvider }, targets };
+  return { project: { id: p.id, name: p.name, aiAvailable: readiness.ticketReview.ok, provider: p.defaultProvider }, viewerRole: m.role, targets };
 }
 
 export const targetOf = (t: Pick<Ticket, "targetUserId" | "targetGroupId">): Target =>

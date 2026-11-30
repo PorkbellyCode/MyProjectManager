@@ -18,17 +18,25 @@ export async function getAiReadiness(db: Db, projectId: string): Promise<Record<
   const result = {} as Record<AiTask, Readiness>;
   for (const task of Object.keys(ROLES_BY_TASK) as AiTask[]) {
     const needed = new Set<AiProvider>();
+    let profilesOk = true;
     for (const role of ROLES_BY_TASK[task]) {
-      const { modelId } = await getActiveProfile(db, projectId, role);
-      needed.add(modelId.split(":")[0] as AiProvider);
+      // 활성 프로필이 없으면(아직 만들어지지 않은 프로젝트) 예외 대신 "준비 안 됨"으로 본다.
+      const profile = await getActiveProfile(db, projectId, role).catch(() => null);
+      if (!profile) {
+        profilesOk = false;
+        continue;
+      }
+      needed.add(profile.modelId.split(":")[0] as AiProvider);
     }
     const missing = [...needed].filter((p) => !have.has(p)).sort();
-    result[task] = { ok: missing.length === 0, missing };
+    result[task] = { ok: profilesOk && missing.length === 0, missing };
   }
   return result;
 }
 
 export async function requireAiReady(db: Db, projectId: string, task: AiTask): Promise<void> {
   const { ok, missing } = (await getAiReadiness(db, projectId))[task];
-  if (!ok) throw new MissingAiKeyError(missing[0]);
+  if (ok) return;
+  if (missing.length === 0) throw new Error("에이전트 프로필이 없어 AI를 쓸 수 없어요.");
+  throw new MissingAiKeyError(missing[0]);
 }

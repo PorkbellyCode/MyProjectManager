@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
-import { Info, Loader2, Send } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,10 +18,9 @@ import { CATEGORIES, CATEGORY_LABEL, URGENCIES, URGENCY_LABEL, URGENCY_LEVEL } f
 import type { TargetOptions } from "@/lib/tickets/detail";
 import { fadeUpDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { AiKeyNotice } from "@/components/ai/ai-key-notice";
 import { TargetPicker } from "./target-picker";
 import { UrgencyBars } from "./urgency-bars";
-
-export const AI_UNAVAILABLE_MESSAGE = "이 프로젝트는 AI 검토를 쓸 수 없어요. 바로 제출돼요.";
 
 type Intent = "review" | "submit";
 
@@ -44,10 +43,12 @@ function ChipRadio({ value, children }: { value: string; children: React.ReactNo
 export function TicketForm({
   projectId,
   aiAvailable,
+  isLead,
   targets,
 }: {
   projectId: string;
   aiAvailable: boolean;
+  isLead: boolean;
   targets: TargetOptions;
 }) {
   const router = useRouter();
@@ -210,10 +211,7 @@ export function TicketForm({
             </>
           ) : (
             <>
-              <p className={cn("flex gap-2 rounded-[10px] border border-line bg-sunken px-3 py-2.5 text-[13px] leading-[1.6] text-muted-text")}>
-                <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-                {AI_UNAVAILABLE_MESSAGE}
-              </p>
+              <AiKeyNotice task="ticketReview" isLead={isLead} projectId={projectId} />
               <Button type="button" size="lg" className="h-11 rounded-[10px] text-[15px] font-semibold" disabled={busy} onClick={(e) => void send("submit")(e)}>
                 {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
                 바로 제출

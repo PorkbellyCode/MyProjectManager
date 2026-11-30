@@ -9,7 +9,7 @@ const SCREENS = path.resolve(__dirname, "../.superpowers/sdd/2026-11-24-mpm-phas
 test.use({ colorScheme: "light", viewport: { width: 1440, height: 1000 } });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
-async function login(page: Page, who: "lead" | "req") {
+async function login(page: Page, who: "lead" | "req" | "dev") {
   const seed = readSeed();
   await page.goto("/login");
   await page.getByLabel("이메일").fill(seed[who].email);
@@ -252,4 +252,57 @@ test("⑦ 새 프로젝트 폼: 공개가 기본이고 비공개를 고르면 �
   await page.getByLabel("GitHub 주소").fill("https://github.com/acme/secret-app");
   await page.getByRole("button", { name: "프로젝트 만들기" }).click();
   await expect(page.getByText("비공개 레포에는 토큰이 필요해요.")).toBeVisible();
+});
+
+test("⑧ 키가 없으면 레포·새 티켓·에이전트 화면이 안내하고, 키를 등록하면 안내가 사라진다", async ({ page, browser }) => {
+  await login(page, "lead");
+  page.on("dialog", () => {
+    throw new Error("대화상자를 쓰면 안 돼요");
+  });
+
+  // 레포: 안내 상자 + 설정 링크, "다시 분석"은 비활성.
+  await page.goto(`/p/${newProjectId}/repo`);
+  const repoNote = page.getByRole("note").filter({ hasText: "레포 분석에는 AI API 키가 필요해요." });
+  await expect(repoNote).toBeVisible();
+  await expect(repoNote.getByRole("link", { name: "프로젝트 설정에서 키 등록하기" })).toHaveAttribute("href", `/p/${newProjectId}/admin/settings`);
+  await expect(page.getByRole("button", { name: "다시 분석" })).toBeDisabled();
+
+  // 새 티켓: 안내 한 줄, 바로 제출은 그대로 쓸 수 있다.
+  await page.goto(`/p/${newProjectId}/tickets/new`);
+  const ticketNote = page.getByRole("note").filter({ hasText: "AI 검토에는 AI API 키가 필요해요." });
+  await expect(ticketNote).toBeVisible();
+  await expect(ticketNote.getByRole("link", { name: "프로젝트 설정에서 키 등록하기" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "AI 검토 요청" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "바로 제출" })).toBeEnabled();
+
+  // 에이전트: 키가 없는 제공자의 에이전트 카드마다 "키 없음" 배지.
+  await page.goto(`/p/${newProjectId}/admin/agents`);
+  await expect(page.getByRole("region", { name: "레포 분석 에이전트" }).getByText("키 없음", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "해소 검사 에이전트" }).getByText("키 없음", { exact: true })).toBeVisible();
+
+  // 리드가 아닌 멤버(개발자)는 링크 대신 요청 문구를 본다(Workwrap 프로젝트에는 키가 없다).
+  const seed = readSeed();
+  const ctx = await browser.newContext({ colorScheme: "light" });
+  const other = await ctx.newPage();
+  await login(other, "dev");
+  await other.goto(`/p/${seed.claudeProject.id}/repo`);
+  const note = other.getByRole("note").filter({ hasText: "레포 분석에는 AI API 키가 필요해요." });
+  await expect(note).toContainText("프로젝트 리드에게 요청해 주세요.");
+  await expect(note.getByRole("link")).toHaveCount(0);
+  await ctx.close();
+
+  // 키를 등록하면 안내가 사라지고 버튼이 켜진다.
+  await page.goto(`/p/${newProjectId}/admin/settings`);
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Claude API 키").fill("fake-e2e-8888");
+  await page.getByRole("button", { name: "저장" }).first().click();
+  await expect(page.getByTestId("key-status-anthropic")).toContainText("…8888 등록됨");
+  await page.goto(`/p/${newProjectId}/repo`);
+  await expect(page.getByRole("button", { name: "다시 분석" })).toBeEnabled();
+  await expect(page.getByRole("note")).toHaveCount(0);
+  await page.goto(`/p/${newProjectId}/tickets/new`);
+  await expect(page.getByRole("button", { name: "AI 검토 요청" })).toBeVisible();
+  await expect(page.getByRole("note")).toHaveCount(0);
+  await page.goto(`/p/${newProjectId}/admin/agents`);
+  await expect(page.getByText("키 없음", { exact: true })).toHaveCount(0);
 });
