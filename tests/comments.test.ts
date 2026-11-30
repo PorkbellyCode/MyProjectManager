@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb } from "./helpers/db";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addMember, makeProject, signUp } from "./helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
@@ -23,6 +24,7 @@ describe("addComment (PGlite)", () => {
     const req = await signUp(auth, "req@x.com", "요청자");
     const out = await signUp(auth, "out@x.com", "외부인");
     const { project, orgId } = await makeProject(db, auth, "cm-proj", lead.id);
+    await ensureDefaultProfiles(db, project.id, lead.id);
     await addMember(auth, orgId, dev.id, "developer");
     await addMember(auth, orgId, sub.id, "developer");
     await addMember(auth, orgId, req.id, "requester");

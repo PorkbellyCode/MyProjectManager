@@ -64,6 +64,13 @@
       "when": 1795590410234,
       "tag": "0008_lumpy_ezekiel",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796001427424,
+      "tag": "0009_smiling_black_bolt",
+      "breakpoints": true
     }
   ]
 }

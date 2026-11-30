@@ -10,6 +10,7 @@ import {
 import { organization, user } from "./auth";
 
 export type AiProvider = "anthropic" | "openai" | "google";
+export type RepoVisibility = "public" | "private";
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -20,6 +21,7 @@ export const projects = pgTable("projects", {
   name: text("name").notNull(),
   repoUrl: text("repo_url").notNull(),
   githubTokenEnc: text("github_token_enc"),
+  repoVisibility: text("repo_visibility").$type<RepoVisibility>().notNull().default("public"),
   defaultProvider: text("default_provider").$type<AiProvider>().notNull().default("anthropic"),
   accentDefault: text("accent_default"),
   isDemo: boolean("is_demo").notNull().default(false),

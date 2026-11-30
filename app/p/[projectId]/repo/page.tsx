@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { getMembership } from "@/lib/access";
 import { getRepoPageData } from "@/lib/projects/admin";
+import { getAiReadiness } from "@/lib/ai/readiness";
+import { AiKeyNotice } from "@/components/ai/ai-key-notice";
 import { isUuid } from "@/lib/tickets/detail";
 import { PageFallback, PageFrame } from "@/components/app-shell/page-frame";
 import { RepoOverview } from "@/components/repo/repo-overview";
@@ -27,16 +29,22 @@ async function Repo({ params }: { params: PageProps<"/p/[projectId]/repo">["para
   if (!user) redirect("/login");
   const membership = isUuid(projectId) ? await getMembership(db, projectId, user.id) : null;
   if (!membership) notFound();
-  const data = await getRepoPageData(db, projectId);
+  const [data, readiness] = await Promise.all([getRepoPageData(db, projectId), getAiReadiness(db, projectId)]);
   if (!data) notFound();
   const canEdit = membership.role === "lead";
+  const aiReady = readiness.repoAnalysis.ok;
   return (
     <PageFrame
       title="레포"
       description={`${josa(data.project.repoUrl.replace("https://github.com/", ""), "을/를")} 분석한 결과예요.`}
-      actions={canEdit ? <ReanalyzeButton projectId={projectId} disabled={data.analyzing} /> : undefined}
+      actions={canEdit ? <ReanalyzeButton projectId={projectId} disabled={data.analyzing || !aiReady} /> : undefined}
     >
-      <RepoOverview projectId={projectId} data={data} canEdit={canEdit} />
+      <RepoOverview
+        projectId={projectId}
+        data={data}
+        canEdit={canEdit}
+        aiNotice={aiReady ? undefined : <AiKeyNotice task="repoAnalysis" isLead={canEdit} projectId={projectId} />}
+      />
     </PageFrame>
   );
 }

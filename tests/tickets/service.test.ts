@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { createPgTestDb, pgAvailable } from "../helpers/pg";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import { ForbiddenError } from "@/lib/access";
 import type { Db } from "@/lib/db";
@@ -27,6 +27,7 @@ import {
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import { InvalidLinkedRefError } from "@/lib/tickets/linked-refs";
 import { TransitionError, type ActorCtx, type TicketAction } from "@/lib/tickets/state-machine";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { deleteGroup, setGroupMembers, upsertGroup } from "@/lib/groups/service";
 
 type U = { id: string };
@@ -41,7 +42,9 @@ async function buildWorld(db: Db) {
   const req = await signUp(auth, "req@example.com", "요청자");
   const outsider = await signUp(auth, "out@example.com", "외부인");
   const { project, orgId } = await makeProject(db, auth, "svc-proj", lead.id, { isDemo: true });
+  await enableAi(db, project.id, lead.id);
   const other = await makeProject(db, auth, "svc-other", outsider.id);
+  await ensureDefaultProfiles(db, other.project.id, outsider.id);
   await addMember(auth, orgId, lead2.id, "lead");
   for (const u of [dev1, dev2, dev3]) await addMember(auth, orgId, u.id, "developer");
   await addMember(auth, orgId, req.id, "requester");
@@ -102,7 +105,7 @@ describe("ticket service (PGlite)", () => {
   });
 
   describe("createDraft", () => {
-    test("number는 프로젝트별 max+1, aiAvailable은 isDemo, 작성자 자동 구독, 이벤트 1행", async () => {
+    test("number는 프로젝트별 max+1, aiAvailable은 AI 키 준비 여부, 작성자 자동 구독, 이벤트 1행", async () => {
       const a = await createDraft(db, draftInput(w.project.id, w.req.id));
       const b = await createDraft(db, draftInput(w.project.id, w.req.id));
       expect(b.number).toBe(a.number + 1);
@@ -110,7 +113,7 @@ describe("ticket service (PGlite)", () => {
       const subs = await db.select().from(ticketSubscriptions).where(eq(ticketSubscriptions.ticketId, a.id));
       expect(subs.map((s) => s.userId)).toEqual([w.req.id]);
       expect((await events(a.id)).map((e) => e.type)).toEqual(["created"]);
-      // 다른 프로젝트는 1부터, 데모가 아니면 aiAvailable=false
+      // 다른 프로젝트는 1부터, 키가 없으면 aiAvailable=false
       const o = await createDraft(db, draftInput(w.otherProject.id, w.outsider.id));
       expect(o).toMatchObject({ number: 1, aiAvailable: false });
     });

@@ -15,7 +15,7 @@ test("필수 값이 모두 있으면 선택 변수는 비어 있어도 통과", 
   vi.resetModules();
   const { env } = await import("@/lib/env");
   expect(env.DATABASE_URL).toBeTruthy();
-  expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+  expect(env.MPM_FAKE_AI).toBeUndefined();
 });
 
 test("BLOB_READ_WRITE_TOKEN과 BLOB_STORE_ID가 없어도 통과 (OIDC 연결)", async () => {

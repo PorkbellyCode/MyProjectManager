@@ -3,7 +3,11 @@ import { HEX_RE } from "@/lib/theme/accent";
 
 /** 관리자 액션의 입력 스키마. 서버 액션(검증)과 클라이언트 폼(react-hook-form)이 같이 쓴다. */
 
-export type { ActionResult } from "@/app/p/[projectId]/tickets/schemas";
+import type { ActionResult } from "@/app/p/[projectId]/tickets/schemas";
+
+export type { ActionResult };
+/** 값을 돌려주는 액션의 결과. 성공이면 `data`, 실패는 ActionResult의 실패와 같다. */
+export type DataResult<T> = { ok: true; data: T } | Extract<ActionResult, { ok: false }>;
 
 const id = z.string().min(1).max(100);
 const uuid = z.string().uuid();
@@ -41,7 +45,15 @@ export const accentFormSchema = z.object({
   hex: z.string().trim().regex(HEX_RE, "#RRGGBB 형식으로 입력해 주세요."),
 });
 export const setAccentSchema = z.object({ hex: z.string().max(40).nullable() });
-export const setTokenSchema = z.object({ token: z.string().max(500).nullable() });
+export const repoAccessSchema = z.discriminatedUnion("visibility", [
+  z.object({ visibility: z.literal("public") }),
+  z.object({ visibility: z.literal("private"), token: z.string().max(500).nullable() }),
+]);
+export const saveAiKeySchema = z.object({
+  provider: providerSchema,
+  key: z.string().trim().min(1, "키를 입력해 주세요.").max(500, "키가 너무 길어요."),
+});
+export const deleteAiKeySchema = z.object({ provider: providerSchema });
 
 export const saveProfileSchema = z.object({
   role: z.enum(["resolver", "lead", "recommender", "summarizer", "repo"]),
@@ -65,6 +77,10 @@ export const newProjectSchema = z.object({
   name: z.string().trim().min(1, "프로젝트 이름을 적어 주세요.").max(80, "이름은 80자 이하로 적어 주세요."),
   repoUrl: z.string().trim().min(1, "GitHub 주소를 적어 주세요.").max(300),
   githubToken: z.string().max(500).optional(),
+  repoVisibility: z.enum(["public", "private"]),
   defaultProvider: providerSchema,
+}).refine((v) => v.repoVisibility !== "private" || !!v.githubToken?.trim(), {
+  path: ["githubToken"],
+  message: "비공개 레포에는 토큰이 필요해요.",
 });
 export type NewProjectValues = z.infer<typeof newProjectSchema>;

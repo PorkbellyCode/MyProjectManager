@@ -1,6 +1,9 @@
 import type { Db } from "@/lib/db";
 import { projects } from "@/lib/db/schema";
 import type { createAuth } from "@/lib/auth";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { insertAiKeyUnchecked } from "@/lib/ai/keys";
+import type { AiProvider } from "@/lib/db/schema";
 
 type Auth = ReturnType<typeof createAuth>;
 
@@ -26,4 +29,10 @@ export async function makeProject(
 
 export async function addMember(auth: Auth, orgId: string, userId: string, role: "lead" | "developer" | "requester") {
   await auth.api.addMember({ body: { organizationId: orgId, userId, role } });
+}
+
+/** 기본 프로필 + 제공자 키(더미)를 넣어 AI 검토가 가능한 프로젝트로 만든다. */
+export async function enableAi(db: Db, projectId: string, actorId: string, providers: AiProvider[] = ["anthropic"]) {
+  await ensureDefaultProfiles(db, projectId, actorId);
+  for (const provider of providers) await insertAiKeyUnchecked(db, { projectId, provider, key: "sk-test-0000-fixture", actorId });
 }

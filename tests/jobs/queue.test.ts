@@ -61,6 +61,14 @@ describe("작업 큐", () => {
     expect(await runPending(db, handlers)).toBe(0);
   });
 
+  test("lastError에는 키 모양이 남지 않는다", async () => {
+    const id = await enqueue(db, "repo.analyze", {});
+    await runPending(db, { "repo.analyze": async () => { throw new Error("Incorrect API key provided: sk-proj-****…Ab1c."); } });
+    const row = await getJob(db, id);
+    expect(row.lastError).not.toContain("Ab1c");
+    expect(row.lastError).toContain("[가림]");
+  });
+
   test("3회 실패하면 failed + lastError", async () => {
     const id = await enqueue(db, "repo.analyze", {});
     const handlers = { "repo.analyze": async () => { throw new Error("boom"); } };

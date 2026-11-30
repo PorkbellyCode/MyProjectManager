@@ -12,24 +12,27 @@ import {
   member,
   organization,
   projects,
+  repoSnapshots,
   requiredFields,
   ticketEvents,
   ticketSubscriptions,
   tickets,
 } from "@/lib/db/schema";
+import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { decrypt } from "@/lib/crypto";
 import { upsertGroup, setGroupMembers } from "@/lib/groups/service";
 import {
   cancelInvitation,
   changeMemberRole,
   createProject,
+  enqueueInitialAnalysisIfReady,
   inviteMember,
   ProjectRuleError,
   removeMember,
   requestReanalysis,
   setAccentDefault,
   setDefaultProvider,
-  setGithubToken,
+  setRepoAccess,
   upsertDomainDoc,
 } from "@/lib/projects/service";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
@@ -67,7 +70,7 @@ async function addMember(userId: string, role: "lead" | "developer" | "requester
 }
 
 describe("createProject", () => {
-  test("조직 + lead 1명 + 프로필 5역할 v1 + required_fields 4카테고리 + repo.analyze 1건, isDemo=false", async () => {
+  test("조직 + lead 1명 + 프로필 5역할 v1 + required_fields 4카테고리 + isDemo=false(키가 없어 repo.analyze는 만들지 않는다)", async () => {
     const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
     expect(p.name).toBe("새 프로젝트");
     expect(p.repoUrl).toBe("https://github.com/acme/app");
@@ -88,7 +91,7 @@ describe("createProject", () => {
     expect(fields.every((f) => f.items.length > 0)).toBe(true);
 
     const queued = (await db.select().from(jobs)).filter((j) => j.kind === "repo.analyze" && (j.payload as { projectId: string }).projectId === projectId);
-    expect(queued).toHaveLength(1);
+    expect(queued).toHaveLength(0);
   });
 
   test("잘못된 이름·주소는 거부하고 아무것도 남기지 않는다", async () => {
@@ -100,11 +103,52 @@ describe("createProject", () => {
 });
 
 describe("requestReanalysis", () => {
+  test("키 없으면 재분석 작업을 만들지 않는다", async () => {
+    const before = (await db.select().from(jobs)).length;
+    await expect(requestReanalysis(db, projectId)).rejects.toThrow("레포 분석에는 AI API 키가 필요해요.");
+    await expect(requestReanalysis(db, projectId)).rejects.toBeInstanceOf(ProjectRuleError);
+    expect((await db.select().from(jobs)).length).toBe(before);
+  });
+
   test("이미 대기 중이면 새로 만들지 않는다", async () => {
+    await insertAiKeyUnchecked(db, { projectId, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    expect(await requestReanalysis(db, projectId)).toBe(true);
     expect(await requestReanalysis(db, projectId)).toBe(false);
     await db.update(jobs).set({ status: "done" });
     expect(await requestReanalysis(db, projectId)).toBe(true);
     expect(await requestReanalysis(db, projectId)).toBe(false);
+  });
+});
+
+describe("enqueueInitialAnalysisIfReady", () => {
+  const repoJobs = async (id: string) =>
+    (await db.select().from(jobs)).filter((j) => j.kind === "repo.analyze" && (j.payload as { projectId: string }).projectId === id);
+
+  test("키가 생기기 전에는 만들지 않고, 준비되면 한 번만 만든다", async () => {
+    const p = await createProject(db, { name: "키 대기", repoUrl: "https://github.com/acme/wait", creatorId: lead.id, defaultProvider: "openai" });
+    expect(await repoJobs(p.id)).toHaveLength(0);
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(true);
+    expect(await repoJobs(p.id)).toHaveLength(1);
+    // 대기 중인 작업이 있으면 또 만들지 않는다
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    expect(await repoJobs(p.id)).toHaveLength(1);
+  });
+
+  test("성공한 스냅샷이 이미 있으면 만들지 않는다", async () => {
+    const p = await createProject(db, { name: "분석됨", repoUrl: "https://github.com/acme/done", creatorId: lead.id, defaultProvider: "openai" });
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    await db.insert(repoSnapshots).values({ projectId: p.id, facts: null, overview: null, status: "ok", error: null });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(false);
+    expect(await repoJobs(p.id)).toHaveLength(0);
+  });
+
+  test("실패한 스냅샷만 있으면 만든다", async () => {
+    const p = await createProject(db, { name: "실패함", repoUrl: "https://github.com/acme/failed", creatorId: lead.id, defaultProvider: "openai" });
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
+    await db.insert(repoSnapshots).values({ projectId: p.id, facts: null, overview: null, status: "failed", error: "ai:missing_key: x" });
+    expect(await enqueueInitialAnalysisIfReady(db, p.id)).toBe(true);
   });
 });
 
@@ -212,12 +256,43 @@ describe("설정", () => {
     await expect(setDefaultProvider(db, projectId, "nope" as never)).rejects.toThrow(ProjectRuleError);
   });
 
-  test("setGithubToken: 암호화 저장, null이면 지움", async () => {
-    await setGithubToken(db, projectId, "  new-token ");
-    const [p] = await db.select().from(projects).where(eq(projects.id, projectId));
-    expect(decrypt(p.githubTokenEnc!)).toBe("new-token");
-    await setGithubToken(db, projectId, null);
-    expect((await db.select().from(projects).where(eq(projects.id, projectId)))[0].githubTokenEnc).toBeNull();
+  describe("setRepoAccess", () => {
+    const ok = async () => "ok" as const;
+    const bad = async () => "rejected" as const;
+    const row = async () => (await db.select().from(projects).where(eq(projects.id, projectId)))[0];
+
+    test("private + 유효한 토큰은 암호화해 저장하고 공개 여부를 private으로", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "  ghp_new " }, ok);
+      const p = await row();
+      expect(p.repoVisibility).toBe("private");
+      expect(p.githubTokenEnc).not.toContain("ghp_new");
+      expect(decrypt(p.githubTokenEnc!)).toBe("ghp_new");
+    });
+
+    test("private+null은 기존 토큰 유지, 없으면 오류", async () => {
+      const before = (await row()).githubTokenEnc;
+      await setRepoAccess(db, projectId, { visibility: "private", token: null }, bad);
+      expect((await row()).githubTokenEnc).toBe(before);
+      await db.update(projects).set({ githubTokenEnc: null, repoVisibility: "public" }).where(eq(projects.id, projectId));
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: null }, ok)).rejects.toThrow("비공개 레포에는 토큰이 필요해요.");
+      expect((await row()).repoVisibility).toBe("public");
+    });
+
+    test("private+잘못된 토큰은 저장 안 함", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "good" }, ok);
+      const before = await row();
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: "bad" }, bad)).rejects.toThrow("토큰으로 레포를 읽을 수 없어요.");
+      await expect(setRepoAccess(db, projectId, { visibility: "private", token: "bad" }, bad)).rejects.toBeInstanceOf(ProjectRuleError);
+      expect((await row()).githubTokenEnc).toBe(before.githubTokenEnc);
+    });
+
+    test("public으로 바꾸면 토큰 삭제", async () => {
+      await setRepoAccess(db, projectId, { visibility: "private", token: "tok" }, ok);
+      await setRepoAccess(db, projectId, { visibility: "public" }, bad);
+      const p = await row();
+      expect(p.repoVisibility).toBe("public");
+      expect(p.githubTokenEnc).toBeNull();
+    });
   });
 
   test("upsertDomainDoc: 같은 제목이면 갱신", async () => {

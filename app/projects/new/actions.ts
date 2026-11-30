@@ -2,7 +2,8 @@
 
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { createProject, ProjectRuleError } from "@/lib/projects/service";
+import { createProject, normalizeRepoUrl, ProjectRuleError } from "@/lib/projects/service";
+import { verifyRepoToken } from "@/lib/repo/verify-token";
 import { kickJobs } from "@/lib/jobs/queue";
 import { newProjectSchema } from "@/app/p/[projectId]/admin/schemas";
 
@@ -15,10 +16,18 @@ export async function createProjectAction(input: unknown): Promise<CreateProject
   const r = newProjectSchema.safeParse(input);
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? "입력 값이 올바르지 않아요." };
   try {
+    const token = r.data.repoVisibility === "private" ? r.data.githubToken?.trim() : undefined;
+    if (token) {
+      const repoUrl = normalizeRepoUrl(r.data.repoUrl);
+      const check = await verifyRepoToken(repoUrl, token);
+      if (check === "rejected") return { ok: false, error: "토큰으로 레포를 읽을 수 없어요." };
+      if (check !== "ok") return { ok: false, error: "지금은 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
+    }
     const p = await createProject(db, {
       name: r.data.name,
       repoUrl: r.data.repoUrl,
-      githubToken: r.data.githubToken || null,
+      githubToken: token ?? null,
+      repoVisibility: r.data.repoVisibility,
       creatorId: user.id,
       defaultProvider: r.data.defaultProvider,
     });

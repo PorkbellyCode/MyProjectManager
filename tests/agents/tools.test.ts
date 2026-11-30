@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addMember, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
@@ -45,9 +46,11 @@ beforeAll(async () => {
   devId = dev.id;
   const p = await makeProject(db, auth, "tools-a", lead.id);
   projectId = p.project.id;
+  await ensureDefaultProfiles(db, projectId, lead.id);
   await addMember(auth, p.orgId, dev.id, "developer");
   const o = await makeProject(db, auth, "tools-b", lead.id);
   otherProjectId = o.project.id;
+  await ensureDefaultProfiles(db, otherProjectId, lead.id);
 
   const mk = (pid: string, title: string, body = "") =>
     createDraft(db, { projectId: pid, authorId: leadId, title, body, category: "defect", urgency: "normal" });

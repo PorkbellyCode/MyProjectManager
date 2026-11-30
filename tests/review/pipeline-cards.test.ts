@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { ensureDefaultProfiles, getActiveProfile, saveProfileVersion } from "@/lib/agents/profiles";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import {
+  agentProfileVersions,
   aiJudgments,
   comments,
   domainDocs,
@@ -14,7 +16,9 @@ import {
   ticketSubscriptions,
   tickets,
 } from "@/lib/db/schema";
-import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { deleteAiKey, insertAiKeyUnchecked } from "@/lib/ai/keys";
+import { APICallError } from "ai";
+import { classifyAiError } from "@/lib/ai/errors";
 import { AgentTimeoutError, type runRoleAgent } from "@/lib/ai/run-agent";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import {
@@ -58,10 +62,11 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const outsider = await signUp(auth, "out@x.com", "외부인");
     const { project, orgId } = await makeProject(db, auth, "pipe-proj", lead.id, { isDemo: true });
     const plain = await makeProject(db, auth, "pipe-plain", lead.id);
+    await ensureDefaultProfiles(db, plain.project.id, lead.id);
     await addMember(auth, orgId, dev.id, "developer");
     await addMember(auth, orgId, req.id, "requester");
     await addMember(auth, orgId, req2.id, "requester");
-    await ensureDefaultProfiles(db, project.id, lead.id);
+    await enableAi(db, project.id, lead.id);
     return { auth, lead, dev, req, req2, outsider, project, plain: plain.project };
   }
 
@@ -114,6 +119,51 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
       requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, w.plain.id, w.lead.id) }),
     ).rejects.toBeInstanceOf(AiUnavailableError);
     expect((await get(d.id)).status).toBe("draft");
+  });
+
+  test("키 없으면 검토 요청 거부, 키 등록 후 같은 초안은 검토 가능", async () => {
+    const lead = w.lead.id;
+    const p = (await makeProject(db, w.auth, "pipe-keyless", lead)).project;
+    await ensureDefaultProfiles(db, p.id, lead);
+    const d = await createDraft(db, { projectId: p.id, authorId: lead, title: "t", body: "b", category: "defect", urgency: "normal" });
+    expect(d.aiAvailable).toBe(false);
+    const actor = await getActorCtx(db, p.id, lead);
+    await expect(requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor })).rejects.toThrow("AI 검토에는 AI API 키가 필요해요.");
+    expect((await get(d.id)).status).toBe("draft");
+    expect(await pendingJobs()).toHaveLength(0);
+
+    await insertAiKeyUnchecked(db, { projectId: p.id, provider: "anthropic", key: "sk-ant-fixture-0000", actorId: lead });
+    const t = await requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor });
+    expect(t).toMatchObject({ status: "ai_reviewing", aiAvailable: true });
+    expect((await get(d.id)).aiAvailable).toBe(true);
+    expect(await pendingJobs()).toHaveLength(1);
+
+    // repo 외 프로필(resolver 등)의 제공자를 openai로 바꾸면 그 키가 없어 다시 거부된다.
+    const p2 = (await makeProject(db, w.auth, "pipe-mixed", lead)).project;
+    await enableAi(db, p2.id, lead);
+    for (const role of ["resolver", "lead", "recommender", "summarizer"] as const) {
+      const cur = await getActiveProfile(db, p2.id, role);
+      await saveProfileVersion(db, { projectId: p2.id, role, instructions: cur.instructions, toolNames: cur.toolNames, modelId: "openai:gpt-5", maxSteps: cur.maxSteps, editorId: lead });
+    }
+    const d2 = await createDraft(db, { projectId: p2.id, authorId: lead, title: "t", body: "b", category: "defect", urgency: "normal" });
+    expect(d2.aiAvailable).toBe(false);
+    await expect(
+      requestReview(db, { ticketId: d2.id, expectedVersion: d2.version, actor: await getActorCtx(db, p2.id, lead) }),
+    ).rejects.toBeInstanceOf(AiUnavailableError);
+  });
+
+  test("검토 중 키 삭제 → 실패 카드, ai_reviewing에 남지 않음", async () => {
+    const p = (await makeProject(db, w.auth, "pipe-delkey", w.lead.id)).project;
+    await enableAi(db, p.id, w.lead.id);
+    const d = await createDraft(db, { projectId: p.id, authorId: w.lead.id, title: "t", body: "b", category: "defect", urgency: "normal" });
+    const t = await requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, p.id, w.lead.id) });
+    await deleteAiKey(db, p.id, "anthropic");
+    // 실제 실행기를 쓰되 모델은 키 저장소에서 읽는다 → 키가 없어 MissingAiKeyError.
+    await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, {});
+    expect((await get(t.id)).status).toBe("awaiting_requester");
+    const turn = await lastTurn(t.id);
+    expect(turn.kind).toBe("failed");
+    expect(turn.payload).toEqual({ message: "AI API 키가 없어 진행하지 못했어요." });
   });
 
   test("requestReview: ai_reviewing + reviewStage=dedup + 작업 enqueue", async () => {
@@ -325,6 +375,21 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     expect(j.error).toBeTruthy();
   });
 
+  test("401 APICallError의 제공자 메시지는 저장하지 않고 고정 문구만 남긴다", async () => {
+    const t = await reviewing();
+    const err = new APICallError({
+      message: "Incorrect API key provided: sk-proj-****…Ab1c.",
+      url: "https://api.openai.com/v1/responses",
+      requestBodyValues: {},
+      statusCode: 401,
+    });
+    await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: fakeRun(err) });
+    const [j] = await judgments(t.id);
+    expect(j.status).toBe("failed");
+    expect(j.error).toBe(classifyAiError(err).message);
+    expect(j.error).not.toMatch(/Ab1c|sk-/);
+  });
+
   test("해소 단계 실패도 실패 카드", async () => {
     const t = await reviewing();
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: fakeRun(NONE_DEDUP, new Error("boom")) });
@@ -389,8 +454,11 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
 
   test("resolver 프로필이 없어도 실패 카드로 끝난다(갇히지 않음)", async () => {
     const bare = await makeProject(db, w.auth, "pipe-bare", w.lead.id, { isDemo: true });
+    await enableAi(db, bare.project.id, w.lead.id);
     const d = await createDraft(db, { projectId: bare.project.id, authorId: w.lead.id, title: "t", body: "b", category: "defect", urgency: "normal" });
     const t = await requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, bare.project.id, w.lead.id) });
+    // 검토를 요청한 뒤에 프로필이 사라진 경우
+    await db.delete(agentProfileVersions).where(and(eq(agentProfileVersions.projectId, bare.project.id), eq(agentProfileVersions.role, "resolver")));
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, deps(NONE_DEDUP));
     expect((await get(t.id)).status).toBe("awaiting_requester");
     const turn = await lastTurn(t.id);

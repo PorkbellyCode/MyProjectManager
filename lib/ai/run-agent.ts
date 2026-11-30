@@ -1,6 +1,7 @@
 import { generateText, isStepCount, Output, type LanguageModel, type ToolSet } from "ai";
 import { trace } from "@opentelemetry/api";
 import type { z } from "zod";
+import type { Db } from "@/lib/db";
 import type { AgentProfile } from "@/lib/agents/profiles";
 import { getModel } from "./registry";
 import { langfuseEnabled } from "./tracing";
@@ -23,6 +24,8 @@ export type StepLog = {
 };
 
 export type RunRoleAgentOptions<T> = {
+  /** 프로젝트 AI 키를 읽을 DB. */
+  db: Db;
   profile: AgentProfile;
   /** 역할 시스템 지시(프로필 지시사항 등). 자료 경고 문구가 뒤에 붙는다. */
   system: string;
@@ -33,7 +36,7 @@ export type RunRoleAgentOptions<T> = {
   schema: z.ZodType<T>;
   telemetry: { projectId: string; ticketId: string | null };
   timeoutMs?: number;
-  /** 테스트용 주입. 없으면 `getModel(profile.modelId)`. */
+  /** 테스트용 주입. 없으면 `getModel(db, projectId, profile.modelId)`. */
   model?: LanguageModel;
 };
 
@@ -81,9 +84,9 @@ export async function runRoleAgent<T>(opts: RunRoleAgentOptions<T>): Promise<Run
     });
   };
 
-  const call = () =>
+  const call = async () =>
     generateText({
-      model: opts.model ?? getModel(profile.modelId),
+      model: opts.model ?? (await getModel(opts.db, opts.telemetry.projectId, profile.modelId)),
       instructions: `${opts.system}\n\n${DATA_NOTICE}`,
       prompt: wrapTicket(opts.prompt),
       tools,

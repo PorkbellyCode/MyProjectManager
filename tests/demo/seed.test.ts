@@ -3,10 +3,11 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 
-vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1" } }));
+vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1", APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" } }));
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 import { createTestDb } from "../helpers/db";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
@@ -17,6 +18,7 @@ import { splitHandover } from "@/lib/demo/handover";
 import { DEMO_PROJECT_NAME, DOMAIN_DOC_TITLES, SEED_TICKET_TITLES } from "@/lib/demo/seed-data";
 import { normalizeResolve, loadEvidenceCtx } from "@/lib/review/normalize";
 import { analyzeRepo } from "@/lib/agents/repo-analyst";
+import { listAiKeys } from "@/lib/ai/keys";
 import { createDraft } from "@/lib/tickets/service";
 
 const handoverMarkdown = fs.readFileSync(path.resolve(__dirname, "../../docs/demo/workwrap-handover.md"), "utf8");
@@ -52,6 +54,13 @@ describe("시연 시드", () => {
     expect(again.created).toEqual({ users: 0, tickets: 0, project: false });
     expect(await countSeed(db, projectId)).toEqual(before);
     expect(before).toMatchObject({ users: 7, projects: 1, members: 7, groups: 4, groupMembers: 4, domainDocs: 6, tickets: 4, comments: 4 });
+  });
+
+  test("가짜 모드 시드는 3개 제공자의 가짜 키를 넣어 준비 상태가 통과한다", async () => {
+    const { getAiReadiness } = await import("@/lib/ai/readiness");
+    expect((await listAiKeys(db, projectId)).map((k) => k.provider)).toEqual(["anthropic", "google", "openai"]);
+    const r = await getAiReadiness(db, projectId);
+    expect(r.ticketReview.ok && r.repoAnalysis.ok).toBe(true);
   });
 
   test("과거 티켓은 실제 이벤트와 함께 종결·진행 중이다", async () => {
@@ -98,6 +107,7 @@ describe("시연 시드", () => {
     const auth = createAuth(db);
     const lead = await signUp(auth, "other-lead@x.com", "다른 리드");
     const other = await makeProject(db, auth, "other-demo", lead.id, { isDemo: true, name: DEMO_PROJECT_NAME + " 복제" });
+    await ensureDefaultProfiles(db, other.project.id, lead.id);
     const t = await createDraft(db, { projectId: other.project.id, authorId: lead.id, title: "메모 이어가기 버튼이 없어졌어요", body: "안 보여요", category: "defect", urgency: "normal" });
     expect(await respondWithRules(ctxFor("해소 확인", t), db)).toEqual({ kind: "none", message: "", evidence: [] });
   });

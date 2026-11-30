@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDb } from "../helpers/db";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addMember, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import { ForbiddenError } from "@/lib/access";
@@ -29,6 +30,7 @@ describe("ticket list views (PGlite)", () => {
     const req2 = await signUp(auth, "req2@list.test", "요청자2");
     const outsider = await signUp(auth, "out@list.test", "외부인");
     const { project, orgId } = await makeProject(db, auth, "list-proj", lead.id);
+    await ensureDefaultProfiles(db, project.id, lead.id);
     await makeProject(db, auth, "list-other", outsider.id);
     await addMember(auth, orgId, fe.id, "developer");
     await addMember(auth, orgId, be.id, "developer");

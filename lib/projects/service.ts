@@ -20,9 +20,13 @@ import {
 import type { Category, TicketStatus } from "@/lib/db/schema/tickets";
 import { DEFAULT_REQUIRED_FIELDS } from "@/lib/agents/interview";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { getAiReadiness, requireAiReady } from "@/lib/ai/readiness";
+import { getLatestSnapshot } from "@/lib/agents/repo-analyst";
+import { MissingAiKeyError } from "@/lib/ai/registry";
 import { encrypt } from "@/lib/crypto";
 import { enqueue } from "@/lib/jobs/queue";
 import { parseRepoUrl } from "@/lib/repo/sources/github";
+import { verifyRepoToken } from "@/lib/repo/verify-token";
 import { AI_PROVIDERS, normalizeHex } from "@/lib/theme/accent";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
 
@@ -54,6 +58,7 @@ export type CreateProjectInput = {
   name: string;
   repoUrl: string;
   githubToken?: string | null;
+  repoVisibility?: "public" | "private";
   creatorId: string;
   defaultProvider?: AiProvider;
 };
@@ -69,7 +74,8 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
   const repoUrl = normalizeRepoUrl(input.repoUrl);
   const provider = input.defaultProvider ?? "anthropic";
   if (!AI_PROVIDERS.includes(provider)) throw new ProjectRuleError("AI 제공자를 확인해 주세요.");
-  const token = input.githubToken?.trim();
+  const repoVisibility = input.repoVisibility ?? (input.githubToken?.trim() ? "private" : "public");
+  const token = repoVisibility === "private" ? input.githubToken?.trim() : undefined;
 
   const project = await db.transaction(async (tx) => {
     const orgId = randomUUID();
@@ -83,6 +89,7 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
         name,
         repoUrl,
         githubTokenEnc: token ? encrypt(token) : null,
+        repoVisibility,
         defaultProvider: provider,
         isDemo: false,
       })
@@ -95,7 +102,8 @@ export async function createProject(db: Db, input: CreateProjectInput): Promise<
 
   try {
     await ensureDefaultProfiles(db, project.id, input.creatorId);
-    await enqueue(db, "repo.analyze", { projectId: project.id });
+    // 새 프로젝트에는 키가 없어 분석이 반드시 실패한다. 준비가 됐을 때만 시작하고, 아니면 키를 저장할 때 시작한다.
+    if ((await getAiReadiness(db, project.id)).repoAnalysis.ok) await enqueue(db, "repo.analyze", { projectId: project.id });
   } catch (err) {
     // 반쯤 만들어진 프로젝트를 남기지 않는다(조직을 지우면 나머지는 cascade).
     await db.delete(organization).where(eq(organization.id, project.organizationId));
@@ -300,13 +308,35 @@ export async function setAccentDefault(db: Db, projectId: string, hex: string | 
   await db.update(projects).set({ accentDefault: value }).where(eq(projects.id, projectId));
 }
 
-/** GitHub 토큰을 암호화해 저장하거나(null이면) 지운다. 평문은 어디에도 남기지 않는다. */
-export async function setGithubToken(db: Db, projectId: string, token: string | null): Promise<void> {
-  const t = token?.trim();
-  await db
-    .update(projects)
-    .set({ githubTokenEnc: t ? encrypt(t) : null })
-    .where(eq(projects.id, projectId));
+export type RepoAccessInput = { visibility: "public" } | { visibility: "private"; token: string | null };
+export type RepoTokenVerifier = (repoUrl: string, token: string) => Promise<"ok" | "rejected" | "unavailable">;
+
+/**
+ * 레포 공개 여부와 GitHub 토큰. public이면 토큰을 지운다. private+토큰은 레포를 실제로 읽을 수 있는지 확인한 뒤 암호화해 저장하고,
+ * private+null은 기존 토큰을 그대로 둔다(없으면 오류). 평문은 어디에도 남기지 않는다.
+ */
+export async function setRepoAccess(
+  db: Db,
+  projectId: string,
+  input: RepoAccessInput,
+  verify: RepoTokenVerifier = verifyRepoToken,
+): Promise<void> {
+  const [p] = await db.select({ repoUrl: projects.repoUrl, githubTokenEnc: projects.githubTokenEnc }).from(projects).where(eq(projects.id, projectId));
+  if (!p) throw new ProjectRuleError("프로젝트를 찾을 수 없어요.");
+  if (input.visibility === "public") {
+    await db.update(projects).set({ repoVisibility: "public", githubTokenEnc: null }).where(eq(projects.id, projectId));
+    return;
+  }
+  const token = input.token?.trim();
+  if (!token) {
+    if (!p.githubTokenEnc) throw new ProjectRuleError("비공개 레포에는 토큰이 필요해요.");
+    await db.update(projects).set({ repoVisibility: "private" }).where(eq(projects.id, projectId));
+    return;
+  }
+  const result = await verify(p.repoUrl, token);
+  if (result === "rejected") throw new ProjectRuleError("토큰으로 레포를 읽을 수 없어요.");
+  if (result !== "ok") throw new ProjectRuleError("지금은 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요.");
+  await db.update(projects).set({ repoVisibility: "private", githubTokenEnc: encrypt(token) }).where(eq(projects.id, projectId));
 }
 
 /** 레포 분석이 이미 대기·진행 중인지. */
@@ -319,8 +349,26 @@ export async function hasActiveRepoJob(db: Db, projectId: string): Promise<boole
   return rows.length > 0;
 }
 
+/**
+ * 첫 분석 시작. 분석 준비가 됐고 성공한 스냅샷도 대기·진행 중인 작업도 없을 때만 한 건 만든다. 만들었으면 true.
+ * 키를 저장하는 서버 액션이 부른다(keys.ts가 작업 큐를 import하면 순환이 생겨 서비스 계층에 둔다).
+ */
+export async function enqueueInitialAnalysisIfReady(db: Db, projectId: string): Promise<boolean> {
+  if (!(await getAiReadiness(db, projectId)).repoAnalysis.ok) return false;
+  if (await hasActiveRepoJob(db, projectId)) return false;
+  if (await getLatestSnapshot(db, projectId, { status: "ok" })) return false;
+  await enqueue(db, "repo.analyze", { projectId });
+  return true;
+}
+
 /** 다시 분석. 이미 대기·진행 중이면 새로 만들지 않는다. 만들었으면 true. */
 export async function requestReanalysis(db: Db, projectId: string): Promise<boolean> {
+  try {
+    await requireAiReady(db, projectId, "repoAnalysis");
+  } catch (e) {
+    if (e instanceof MissingAiKeyError) throw new ProjectRuleError("레포 분석에는 AI API 키가 필요해요.");
+    throw e;
+  }
   if (await hasActiveRepoJob(db, projectId)) return false;
   await enqueue(db, "repo.analyze", { projectId });
   return true;

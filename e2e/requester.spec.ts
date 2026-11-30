@@ -183,7 +183,7 @@ test("④ 바로 제출 → 정리본에 '인터뷰 없이 제출됨'", async ({
 test("AI를 쓸 수 없는 프로젝트는 검토 버튼 대신 안내 문구가 보인다", async ({ page }) => {
   await login(page, "lead");
   await openNewTicket(page, readSeed().claudeProject.id);
-  await expect(page.getByText("이 프로젝트는 AI 검토를 쓸 수 없어요. 바로 제출돼요.")).toBeVisible();
+  await expect(page.getByRole("note").filter({ hasText: "AI 검토에는 AI API 키가 필요해요." })).toBeVisible();
   await expect(page.getByRole("button", { name: "AI 검토 요청" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "바로 제출" })).toBeVisible();
 });

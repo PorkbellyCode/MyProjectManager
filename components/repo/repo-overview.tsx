@@ -16,7 +16,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** 레포 개요: 마지막 성공 분석의 내용 + 가장 최근 분석의 상태. 태그 수정은 리드만. */
-export function RepoOverview({ projectId, data, canEdit }: { projectId: string; data: RepoPageData; canEdit: boolean }) {
+export function RepoOverview({
+  projectId,
+  data,
+  canEdit,
+  aiNotice,
+}: {
+  projectId: string;
+  data: RepoPageData;
+  canEdit: boolean;
+  /** AI 키가 없을 때의 안내 상자. 분석 상태·실패 배너보다 위에 놓는다. */
+  aiNotice?: React.ReactNode;
+}) {
   const { good, latest, analyzing, groups } = data;
   const overview = good?.overview ?? null;
   const groupName = (id: string | null) => groups.find((g) => g.id === id)?.name ?? null;
@@ -32,6 +43,7 @@ export function RepoOverview({ projectId, data, canEdit }: { projectId: string; 
   return (
     <div className="flex flex-col gap-8">
       <Poller active={analyzing} />
+      {aiNotice}
       <div className="flex flex-col gap-2 rounded-[14px] border border-line bg-surface px-5 py-4 text-sm" aria-live="polite">
         {analyzing && (
           <p role="status" className="font-medium">

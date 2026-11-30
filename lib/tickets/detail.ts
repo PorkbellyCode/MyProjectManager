@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
+import { getAiReadiness } from "@/lib/ai/readiness";
 import { groups, member, projects, ticketEvents, ticketReviewTurns, ticketSummaries, tickets, user, type AiProvider } from "@/lib/db/schema";
 import type { ReviewTurnKind, SummaryOrigin } from "@/lib/db/schema/review";
 import type { CloseReason } from "@/lib/db/schema/tickets";
@@ -46,6 +47,7 @@ export async function listTargetOptions(db: Db, projectId: string): Promise<Targ
 
 export type NewTicketContext = {
   project: { id: string; name: string; aiAvailable: boolean; provider: AiProvider };
+  viewerRole: MemberRole;
   targets: TargetOptions;
 };
 
@@ -54,12 +56,13 @@ export async function getNewTicketContext(db: Db, projectId: string, userId: str
   if (!isUuid(projectId)) return null;
   const m = await getMembership(db, projectId, userId);
   if (!m) return null;
-  const [[p], targets] = await Promise.all([
+  const [[p], targets, readiness] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, projectId)),
     listTargetOptions(db, projectId),
+    getAiReadiness(db, projectId),
   ]);
   if (!p) return null;
-  return { project: { id: p.id, name: p.name, aiAvailable: p.isDemo, provider: p.defaultProvider }, targets };
+  return { project: { id: p.id, name: p.name, aiAvailable: readiness.ticketReview.ok, provider: p.defaultProvider }, viewerRole: m.role, targets };
 }
 
 export const targetOf = (t: Pick<Ticket, "targetUserId" | "targetGroupId">): Target =>
@@ -107,7 +110,7 @@ export type SummaryView = {
 export type TicketRefView = { id: string; number: number; title: string; status: Ticket["status"] };
 
 export type TicketDetail = {
-  project: { id: string; name: string; provider: AiProvider; repoUrl: string };
+  project: { id: string; name: string; provider: AiProvider; repoUrl: string; /** 지금 AI 검토를 쓸 수 있나(키·프로필 기준). 티켓에 저장된 값이 아니다. */ aiAvailable: boolean };
   ticket: TicketView;
   viewer: { userId: string; role: MemberRole; isAuthor: boolean };
   actions: ActionType[];
@@ -161,8 +164,9 @@ export async function getTicketDetail(
   // R24: 제출되지 않은 티켓은 작성자만 본다(리드 포함 다른 사람에게는 404).
   if (!t || !canSeeTicket(t, input.userId)) return null;
 
-  const [[p], dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent]] = await Promise.all([
+  const [[p], readiness, dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent]] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, t.projectId)),
+    getAiReadiness(db, t.projectId),
     loadDirectory(db, t.projectId),
     getActorCtx(db, t.projectId, input.userId),
     getTimeline(db, t.id),
@@ -223,7 +227,7 @@ export async function getTicketDetail(
   const isAuthor = t.authorId === input.userId;
   const shape = { ...t };
   return {
-    project: { id: p.id, name: p.name, provider: p.defaultProvider, repoUrl: p.repoUrl },
+    project: { id: p.id, name: p.name, provider: p.defaultProvider, repoUrl: p.repoUrl, aiAvailable: readiness.ticketReview.ok },
     ticket: {
       id: t.id,
       projectId: t.projectId,

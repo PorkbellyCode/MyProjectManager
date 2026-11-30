@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
-import { aiJudgments, groups, jobs, ticketReviewTurns, tickets } from "@/lib/db/schema";
-import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { agentProfileVersions, aiJudgments, groups, jobs, ticketReviewTurns, tickets } from "@/lib/db/schema";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
 import { createDraft, getActorCtx } from "@/lib/tickets/service";
 import {
@@ -159,7 +158,7 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const { project, orgId } = await makeProject(db, auth, "iv-proj", lead.id, { isDemo: true });
     await addMember(auth, orgId, dev.id, "developer");
     await addMember(auth, orgId, req.id, "requester");
-    await ensureDefaultProfiles(db, project.id, lead.id);
+    await enableAi(db, project.id, lead.id);
     const [group] = await db.insert(groups).values({ projectId: project.id, name: "프론트", scopeDescription: "화면" }).returning();
     return { auth, lead, dev, req, outsider, project, group };
   }
@@ -470,8 +469,10 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
 
   test("recommender 프로필이 없어도 추천 없는 ready 턴으로 끝난다(갇히지 않음)", async () => {
     const bare = await makeProject(db, w.auth, "iv-bare", w.lead.id, { isDemo: true });
+    await enableAi(db, bare.project.id, w.lead.id);
     const d = await createDraft(db, { projectId: bare.project.id, authorId: w.lead.id, title: "t", body: "b", category: "defect", urgency: "normal" });
     const t = await requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, bare.project.id, w.lead.id) });
+    await db.delete(agentProfileVersions).where(and(eq(agentProfileVersions.projectId, bare.project.id), eq(agentProfileVersions.role, "recommender")));
     await db.update(tickets).set({ reviewStage: "recommend" }).where(eq(tickets.id, t.id));
     await run(t, "recommend", deps({ target: null, reason: "", evidence: [] }));
     expect((await get(t.id)).status).toBe("awaiting_requester");

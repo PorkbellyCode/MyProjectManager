@@ -1,8 +1,47 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+
+const SECRET = "sk-ant-SECRET-PLAINTEXT-9999";
+const spies = vi.hoisted(() => ({ generateCalls: [] as Array<Record<string, unknown>>, keyLookups: [] as unknown[][], apiKeys: [] as string[] }));
+vi.mock("ai", async (orig) => {
+  const mod = await orig<typeof import("ai")>();
+  return {
+    ...mod,
+    generateText: ((o: Record<string, unknown>) => {
+      spies.generateCalls.push(o);
+      return (mod.generateText as (x: unknown) => unknown)(o);
+    }) as typeof mod.generateText,
+  };
+});
+vi.mock("@/lib/ai/keys", () => ({
+  getDecryptedAiKey: async (...args: unknown[]) => {
+    spies.keyLookups.push(args);
+    return SECRET;
+  },
+}));
+vi.mock("@ai-sdk/anthropic", async () => {
+  const { MockLanguageModelV4 } = await import("ai/test");
+  return {
+    createAnthropic: ({ apiKey }: { apiKey: string }) => {
+      spies.apiKeys.push(apiKey);
+      return {
+        languageModel: () =>
+          new MockLanguageModelV4({
+            doGenerate: async () => ({
+              content: [{ type: "text", text: JSON.stringify({ verdict: "ok" }) }],
+              finishReason: { unified: "stop", raw: undefined },
+              usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } },
+              warnings: [],
+            }),
+          }),
+      };
+    },
+  };
+});
 import { MockLanguageModelV4 } from "ai/test";
 import { tool } from "ai";
 import { z } from "zod";
-import { AgentTimeoutError, runRoleAgent } from "@/lib/ai/run-agent";
+import { AgentTimeoutError, runRoleAgent as run, type RunRoleAgentOptions } from "@/lib/ai/run-agent";
+import type { Db } from "@/lib/db";
 import type { AgentProfile } from "@/lib/agents/profiles";
 
 const profile: AgentProfile = {
@@ -13,6 +52,9 @@ const profile: AgentProfile = {
   modelId: "anthropic:test",
   maxSteps: 4,
 };
+
+const db = {} as Db;
+const runRoleAgent = <T,>(o: Omit<RunRoleAgentOptions<T>, "db">) => run<T>({ db, ...o });
 
 const schema = z.object({ verdict: z.string() });
 
@@ -145,5 +187,18 @@ describe("runRoleAgent", () => {
     await vi.advanceTimersByTimeAsync(60_001);
     await assertion;
     expect(aborted).toBe(true);
+  });
+
+  test("실제 registry 경로로 프로젝트 키를 쓰고, 키 평문은 telemetry에 없다", async () => {
+    const database = { marker: "db" } as unknown as Db;
+    await run({ db: database, profile, system: "s", prompt: "p", tools: {}, schema, telemetry: { projectId: "proj-1", ticketId: null } });
+    // 키가 실제로 SDK 생성자까지 흘렀다(이 경로가 돌았다는 증거).
+    expect(spies.keyLookups.at(-1)).toEqual([database, "proj-1", "anthropic"]);
+    expect(spies.apiKeys.at(-1)).toBe(SECRET);
+    const call = spies.generateCalls.at(-1)!;
+    const { model: _model, ...rest } = call;
+    void _model;
+    expect(JSON.stringify({ telemetry: call.telemetry, runtimeContext: call.runtimeContext })).not.toContain(SECRET);
+    expect(JSON.stringify(rest)).not.toContain(SECRET);
   });
 });

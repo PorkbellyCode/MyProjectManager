@@ -12,6 +12,7 @@ import {
   type JudgmentBase,
   type ReviewDeps,
 } from "@/lib/review/pipeline";
+import { classifyAiError } from "@/lib/ai/errors";
 import { summarizeTicket } from "@/lib/review/summary";
 import type { Ticket } from "@/lib/tickets/service";
 
@@ -65,7 +66,7 @@ async function leaveNotes(db: Db, t: Ticket, deps: ReviewDeps): Promise<void> {
       if (!profile) throw new Error(`에이전트 프로필이 없어요: ${role}`);
       return await fn(profile);
     } catch (err) {
-      await insertJudgment(db, base(stage, role, profile), { status: "failed", error: err instanceof Error ? err.message : String(err) });
+      await insertJudgment(db, base(stage, role, profile), { status: "failed", error: classifyAiError(err).message });
       return null;
     }
   }

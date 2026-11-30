@@ -8,6 +8,7 @@ import { saveAgentProfileAction } from "@/app/p/[projectId]/admin/actions";
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import type { AdminAgent } from "@/lib/projects/admin";
 import type { AgentRole } from "@/lib/agents/profiles";
+import type { AiProvider } from "@/lib/db/schema";
 
 const ROLE_LABEL: Record<AgentRole, { name: string; hint: string }> = {
   resolver: { name: "해소 검사", hint: "중복이거나 이미 해결된 요청인지 확인해요." },
@@ -19,7 +20,7 @@ const ROLE_LABEL: Record<AgentRole, { name: string; hint: string }> = {
 
 const when = (d: Date) => d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
 
-function AgentCard({ projectId, agent }: { projectId: string; agent: AdminAgent }) {
+function AgentCard({ projectId, agent, keyed }: { projectId: string; agent: AdminAgent; keyed: boolean }) {
   const { execute, pending, error } = useTicketAction();
   const [text, setText] = useState(agent.active.instructions);
   const label = ROLE_LABEL[agent.role];
@@ -36,7 +37,10 @@ function AgentCard({ projectId, agent }: { projectId: string; agent: AdminAgent 
       </div>
       <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
         <dt className="text-muted-text">모델</dt>
-        <dd className="font-mono">{agent.active.modelId}</dd>
+        <dd className="flex flex-wrap items-center gap-2">
+          <span className="font-mono">{agent.active.modelId}</span>
+          {!keyed && <span className="rounded-full bg-sunken px-2 py-0.5 text-xs text-destructive">키 없음</span>}
+        </dd>
         <dt className="text-muted-text">도구</dt>
         <dd className="font-mono">{agent.active.toolNames.join(", ") || "없음"}</dd>
         <dt className="text-muted-text">최대 단계</dt>
@@ -86,14 +90,14 @@ function AgentCard({ projectId, agent }: { projectId: string; agent: AdminAgent 
   );
 }
 
-export function AgentsPanel({ projectId, agents }: { projectId: string; agents: AdminAgent[] }) {
+export function AgentsPanel({ projectId, agents, keyedProviders }: { projectId: string; agents: AdminAgent[]; keyedProviders: AiProvider[] }) {
   if (agents.length === 0) {
     return <p className="rounded-[14px] border border-line bg-surface p-6 text-sm text-muted-text">아직 에이전트 설정이 없어요.</p>;
   }
   return (
     <div className="flex flex-col gap-6">
       {agents.map((a) => (
-        <AgentCard key={a.role} projectId={projectId} agent={a} />
+        <AgentCard key={a.role} projectId={projectId} agent={a} keyed={keyedProviders.includes(a.active.modelId.split(":")[0] as AiProvider)} />
       ))}
     </div>
   );

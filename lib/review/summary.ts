@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { isSubmittedStatus } from "@/lib/tickets/visibility";
 import { ticketEvents, ticketSummaries, tickets } from "@/lib/db/schema";
+import { classifyAiError } from "@/lib/ai/errors";
 import { ForbiddenError } from "@/lib/access";
 import { getActiveProfile } from "@/lib/agents/profiles";
 import { UNKNOWN_VALUE } from "@/lib/agents/interview";
@@ -59,7 +60,7 @@ export async function summarizeTicket(db: Db, ticketId: string, deps: ReviewDeps
   try {
     res = await invoke(db, t, profile, summarizeSystem(profile.instructions, fields), SummaryResult, deps, prompt);
   } catch (err) {
-    await insertJudgment(db, base, { status: "failed", error: err instanceof Error ? err.message : String(err) });
+    await insertJudgment(db, base, { status: "failed", error: classifyAiError(err).message });
     throw err;
   }
 

@@ -7,6 +7,7 @@ import * as schema from "@/lib/db/schema";
 import type { Db } from "@/lib/db";
 import { createAuth } from "@/lib/auth";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
 import { ticketEvents, ticketSummaries } from "@/lib/db/schema";
 import type { Target } from "@/lib/tickets/targets";
@@ -59,6 +60,9 @@ export async function seedE2e(): Promise<E2eSeed> {
   const claude = await makeProject(db, auth, "e2e-claude", lead.id, { name: "Workwrap", defaultProvider: "anthropic" });
   await addMember(auth, claude.orgId, dev.id, "developer");
   const gemini = await makeProject(db, auth, "e2e-gemini", lead.id, { name: "Gemini 팀", defaultProvider: "google" });
+  // 실제 프로젝트는 만들 때 기본 프로필이 생긴다. 시드도 같게 해서 AI 준비 상태 판단이 프로필을 읽을 수 있게 한다(키는 없음).
+  await ensureDefaultProfiles(db, claude.project.id, lead.id);
+  await ensureDefaultProfiles(db, gemini.project.id, lead.id);
 
   // 요청자 화면(Task 14): AI 검토를 쓰는 데모 프로젝트, 그룹 둘, 이미 제출된 티켓 하나.
   const req = await signUp(auth, "req@e2e.test", "최현업");
@@ -66,6 +70,8 @@ export async function seedE2e(): Promise<E2eSeed> {
   await addMember(auth, demo.orgId, dev.id, "developer");
   await addMember(auth, demo.orgId, req.id, "requester");
   await ensureDefaultProfiles(db, demo.project.id, lead.id);
+  // AI 사용 가능 여부는 키 유무로 정해진다. 가짜 모드(MPM_FAKE_AI)는 `fake-` 키를 받아들인다.
+  await insertAiKeyUnchecked(db, { projectId: demo.project.id, provider: "anthropic", key: "fake-e2e-demo-0000", actorId: lead.id });
   const backend = await upsertGroup(db, { projectId: demo.project.id, name: "백엔드", scopeDescription: "API, 요약 생성, 저장", repoTags: ["server"] });
   const frontend = await upsertGroup(db, { projectId: demo.project.id, name: "프론트엔드", scopeDescription: "화면, 입력, 표시", repoTags: ["web"] });
   // 개발자 화면(Task 15): 그룹에 속한 개발자 둘과, 둘이 함께 속한 그룹 하나(이름순으로 백엔드·프론트엔드 뒤).

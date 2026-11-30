@@ -13,36 +13,41 @@ import { deleteGroup, setGroupMembers, updateGroup, upsertGroup } from "@/lib/gr
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import { isUuid } from "@/lib/tickets/detail";
 import { kickJobs } from "@/lib/jobs/queue";
+import { AiKeyRuleError, deleteAiKey, saveAiKey, type AiKeySummary } from "@/lib/ai/keys";
 import {
   cancelInvitation,
   changeMemberRole,
   deleteDomainDoc,
+  enqueueInitialAnalysisIfReady,
   inviteMember,
   ProjectRuleError,
   removeMember,
   requestReanalysis,
   setAccentDefault,
   setDefaultProvider,
-  setGithubToken,
+  setRepoAccess,
   upsertDomainDoc,
 } from "@/lib/projects/service";
 import {
   cancelInviteSchema,
   changeRoleSchema,
   createGroupSchema,
+  deleteAiKeySchema,
   deleteDocSchema,
   deleteGroupSchema,
   inviteSchema,
   removeMemberSchema,
+  repoAccessSchema,
+  saveAiKeySchema,
   saveProfileSchema,
   setAccentSchema,
   setGroupMembersSchema,
   setProviderSchema,
-  setTokenSchema,
   updateGroupSchema,
   updateTagsSchema,
   upsertDocSchema,
   type ActionResult,
+  type DataResult,
 } from "./schemas";
 
 /**
@@ -55,7 +60,7 @@ class InputError extends Error {}
 function fail(err: unknown): ActionResult & { ok: false } {
   if (err instanceof ForbiddenError) return { ok: false, code: "forbidden", error: err.message };
   if (err instanceof NotMember) return { ok: false, code: "not_found", error: "프로젝트를 찾을 수 없어요." };
-  if (err instanceof ProjectRuleError || err instanceof InvalidTargetError || err instanceof InputError) {
+  if (err instanceof ProjectRuleError || err instanceof AiKeyRuleError || err instanceof InvalidTargetError || err instanceof InputError) {
     return { ok: false, code: "invalid", error: err.message };
   }
   if ((err as { code?: string; cause?: { code?: string } })?.code === "23505") {
@@ -171,10 +176,34 @@ export async function setAccentDefaultAction(projectId: string, input: unknown):
   });
 }
 
-/** 토큰은 저장만 하고 돌려주지 않는다. null이면 지운다. */
-export async function setGithubTokenAction(projectId: string, input: unknown): Promise<ActionResult> {
+/** 공개 여부와 토큰. 토큰은 저장만 하고 돌려주지 않는다(private+null이면 기존 토큰 유지). */
+export async function setRepoAccessAction(projectId: string, input: unknown): Promise<ActionResult> {
   return run(projectId, async () => {
-    await setGithubToken(db, projectId, parse(setTokenSchema, input).token);
+    await setRepoAccess(db, projectId, parse(repoAccessSchema, input));
+  });
+}
+
+/** AI 키를 검증·암호화해 저장한다. 돌려주는 값에는 평문이 없다(제공자·끝 4자리·확인 시각). */
+export async function saveAiKeyAction(projectId: string, input: unknown): Promise<DataResult<AiKeySummary>> {
+  let summary: AiKeySummary;
+  try {
+    const lead = await leadFor(projectId);
+    const d = parse(saveAiKeySchema, input);
+    summary = await saveAiKey(db, { projectId, provider: d.provider, key: d.key, actorId: lead.userId });
+  } catch (e) {
+    return fail(e);
+  }
+  // 이 키로 레포 분석이 가능해졌고 아직 분석한 적이 없으면 첫 분석을 시작한다. 키 저장은 이미 끝났으므로 실패해도 결과를 바꾸지 않는다.
+  try {
+    if (await enqueueInitialAnalysisIfReady(db, projectId)) kickJobs();
+  } catch {}
+  refresh();
+  return { ok: true, data: summary };
+}
+
+export async function deleteAiKeyAction(projectId: string, input: unknown): Promise<ActionResult> {
+  return run(projectId, async () => {
+    await deleteAiKey(db, projectId, parse(deleteAiKeySchema, input).provider);
   });
 }
 
