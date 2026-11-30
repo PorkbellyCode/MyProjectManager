@@ -38,6 +38,14 @@ function toProfile(row: typeof agentProfileVersions.$inferSelect): AgentProfile 
 }
 
 /** 가장 높은 version이 활성이다. */
+/** 해당 역할의 프로필 행이 아직 없다. */
+export class MissingProfileError extends Error {
+  constructor(public readonly role: AgentRole) {
+    super(`에이전트 프로필이 없어요: ${role}`);
+    this.name = "MissingProfileError";
+  }
+}
+
 export async function getActiveProfile(db: Db, projectId: string, role: AgentRole): Promise<AgentProfile> {
   const [row] = await db
     .select()
@@ -45,7 +53,7 @@ export async function getActiveProfile(db: Db, projectId: string, role: AgentRol
     .where(and(eq(agentProfileVersions.projectId, projectId), eq(agentProfileVersions.role, role)))
     .orderBy(desc(agentProfileVersions.version))
     .limit(1);
-  if (!row) throw new Error(`에이전트 프로필이 없어요: ${role}`);
+  if (!row) throw new MissingProfileError(role);
   return toProfile(row);
 }
 

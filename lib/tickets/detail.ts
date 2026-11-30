@@ -110,7 +110,7 @@ export type SummaryView = {
 export type TicketRefView = { id: string; number: number; title: string; status: Ticket["status"] };
 
 export type TicketDetail = {
-  project: { id: string; name: string; provider: AiProvider; repoUrl: string };
+  project: { id: string; name: string; provider: AiProvider; repoUrl: string; /** 지금 AI 검토를 쓸 수 있나(키·프로필 기준). 티켓에 저장된 값이 아니다. */ aiAvailable: boolean };
   ticket: TicketView;
   viewer: { userId: string; role: MemberRole; isAuthor: boolean };
   actions: ActionType[];
@@ -164,8 +164,9 @@ export async function getTicketDetail(
   // R24: 제출되지 않은 티켓은 작성자만 본다(리드 포함 다른 사람에게는 404).
   if (!t || !canSeeTicket(t, input.userId)) return null;
 
-  const [[p], dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent]] = await Promise.all([
+  const [[p], readiness, dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent]] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, t.projectId)),
+    getAiReadiness(db, t.projectId),
     loadDirectory(db, t.projectId),
     getActorCtx(db, t.projectId, input.userId),
     getTimeline(db, t.id),
@@ -226,7 +227,7 @@ export async function getTicketDetail(
   const isAuthor = t.authorId === input.userId;
   const shape = { ...t };
   return {
-    project: { id: p.id, name: p.name, provider: p.defaultProvider, repoUrl: p.repoUrl },
+    project: { id: p.id, name: p.name, provider: p.defaultProvider, repoUrl: p.repoUrl, aiAvailable: readiness.ticketReview.ok },
     ticket: {
       id: t.id,
       projectId: t.projectId,

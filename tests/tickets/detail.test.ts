@@ -9,6 +9,7 @@ import type { Db } from "@/lib/db";
 import { groups, ticketEvents, tickets } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getNewTicketContext, getTicketDetail, listTargetOptions } from "@/lib/tickets/detail";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 
 describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
@@ -43,6 +44,20 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     expect(await getTicketDetail(db, { projectId: w.other.id, ticketId: w.t.id, userId: w.outsider.id })).toBeNull();
     expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: "not-a-uuid", userId: w.req.id })).toBeNull();
     expect(await getNewTicketContext(db, w.project.id, w.outsider.id)).toBeNull();
+  });
+
+  test("키 없이 만든 초안도 키를 등록하면 상세의 project.aiAvailable이 켜진다(티켓에 저장된 값은 그대로)", async () => {
+    const auth = createAuth(db);
+    const lead = await signUp(auth, "late-lead@d.com", "늦은리드");
+    const { project } = await makeProject(db, auth, "late-key", lead.id, { defaultProvider: "anthropic" });
+    await ensureDefaultProfiles(db, project.id, lead.id);
+    const draft = await createDraft(db, { projectId: project.id, authorId: lead.id, title: "t", body: "b", category: "defect", urgency: "normal" });
+    const before = await getTicketDetail(db, { projectId: project.id, ticketId: draft.id, userId: lead.id });
+    expect(before?.project.aiAvailable).toBe(false);
+    await enableAi(db, project.id, lead.id);
+    const after = await getTicketDetail(db, { projectId: project.id, ticketId: draft.id, userId: lead.id });
+    expect(after?.project.aiAvailable).toBe(true);
+    expect(after?.ticket.aiAvailable).toBe(false);
   });
 
   test("대상 목록은 요청자를 빼고, 그룹은 이름순", async () => {

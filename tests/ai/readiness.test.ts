@@ -76,4 +76,11 @@ describe("getAiReadiness", () => {
     expect(r.ticketReview.missing).toEqual([]);
     await expect(requireAiReady(db, id, "ticketReview")).rejects.toThrow();
   });
+
+  test("프로필 없음이 아닌 오류는 그대로 올라온다", async () => {
+    const p = await freshProject("r-error");
+    const spy = vi.spyOn(await import("@/lib/agents/profiles"), "getActiveProfile").mockRejectedValueOnce(new Error("db down"));
+    await expect(getAiReadiness(db, p)).rejects.toThrow("db down");
+    spy.mockRestore();
+  });
 });

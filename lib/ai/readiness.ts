@@ -1,6 +1,6 @@
 import type { Db } from "@/lib/db";
 import type { AiProvider } from "@/lib/db/schema";
-import { getActiveProfile, type AgentRole } from "@/lib/agents/profiles";
+import { getActiveProfile, MissingProfileError, type AgentRole } from "@/lib/agents/profiles";
 import { listAiKeys } from "./keys";
 import { MissingAiKeyError } from "./registry";
 
@@ -21,7 +21,10 @@ export async function getAiReadiness(db: Db, projectId: string): Promise<Record<
     let profilesOk = true;
     for (const role of ROLES_BY_TASK[task]) {
       // 활성 프로필이 없으면(아직 만들어지지 않은 프로젝트) 예외 대신 "준비 안 됨"으로 본다.
-      const profile = await getActiveProfile(db, projectId, role).catch(() => null);
+      const profile = await getActiveProfile(db, projectId, role).catch((e: unknown) => {
+        if (e instanceof MissingProfileError) return null;
+        throw e;
+      });
       if (!profile) {
         profilesOk = false;
         continue;

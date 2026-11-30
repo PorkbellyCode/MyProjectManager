@@ -78,7 +78,7 @@ function ReviewArea({ d }: { d: TicketDetail }) {
     return null;
   }
   const card = { projectId: d.project.id, ticketId: t.id, version: t.version };
-  if (t.status === "draft") return <DraftCard {...card} provider={d.project.provider} aiAvailable={t.aiAvailable} isLead={d.viewer.role === "lead"} target={t.target} />;
+  if (t.status === "draft") return <DraftCard {...card} provider={d.project.provider} aiAvailable={d.project.aiAvailable} isLead={d.viewer.role === "lead"} target={t.target} />;
   if (t.status === "ai_reviewing") {
     const provider = d.timeline.findLast((i) => i.kind === "judgment")?.actor.provider ?? d.project.provider;
     return <ReviewProgress {...card} provider={provider} stage={t.reviewStage} round={t.interviewRound} target={t.target} />;
