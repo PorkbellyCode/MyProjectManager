@@ -21,7 +21,7 @@ import { describeTarget } from "@/lib/tickets/target-label";
 import { StatusText } from "@/components/ticket/status-badge";
 import { MarkdownView } from "@/components/ticket/markdown";
 import { SummaryPanel } from "@/components/ticket/summary-panel";
-import { Timeline } from "@/components/ticket/timeline";
+import { ActivityHistory, CommentList } from "@/components/ticket/timeline";
 import { CommentBox } from "@/components/ticket/comment-box";
 import { CloseDialog } from "@/components/ticket/close-dialog";
 import { ConfirmCard } from "@/components/ticket/confirm-card";
@@ -30,6 +30,7 @@ import { UrgencyBars } from "@/components/ticket/urgency-bars";
 import { ActionsPanel } from "@/components/ticket/actions-panel";
 import { LiveAnnouncer } from "@/components/ticket/live-announcer";
 import { BackToList } from "@/components/ticket/back-to-list";
+import { splitComments } from "@/lib/tickets/timeline-groups";
 import { josa } from "@/lib/ko";
 
 // 메타데이터와 화면이 같은 요청 안에서 한 번만 읽도록 묶는다.
@@ -151,6 +152,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
   const waitingSummary = d.summaryPending;
   const created = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(t.createdAt);
   const staff = d.viewer.role === "lead" || d.viewer.role === "developer";
+  const { history, comments } = splitComments(d.timeline);
 
   return (
     <div className="mx-auto grid w-full max-w-[1440px] lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
@@ -201,26 +203,28 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
           )}
         </div>
 
-        <section aria-label="원문" className="rise flex flex-col gap-3" style={fadeUpDelay(2)}>
+        <section aria-label="원문" className="rise flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-6" style={fadeUpDelay(2)}>
           <h2 className="text-[15px] font-semibold">{submitted && d.summary ? "원문" : "본문"}</h2>
           {t.body.trim() ? <MarkdownView source={t.body} className="text-base" /> : <p className="text-sm text-faint">본문 없이 제목만 적었어요.</p>}
         </section>
 
-        <section aria-label="활동" className="rise flex flex-col gap-2" style={fadeUpDelay(3)}>
-          <h2 className="mb-2 text-[15px] font-semibold">활동</h2>
+        <ActivityHistory
+          items={history}
+          projectId={d.project.id}
+          repoUrl={d.project.repoUrl}
+          people={d.people}
+          groups={d.groups}
+          refs={d.refs}
+          viewerRole={d.viewer.role}
+          traceBase={staff ? traceBase : null}
+        />
+
+        <section aria-label="댓글" className="rise flex flex-col gap-4 rounded-[14px] border border-line bg-surface p-6" style={fadeUpDelay(4)}>
+          <h2 className="text-[15px] font-semibold">
+            댓글 <span className="font-normal text-muted-text">({comments.length})</span>
+          </h2>
+          <CommentList items={comments} />
           <CommentBox projectId={d.project.id} ticketId={t.id} />
-          <div className="mt-4">
-            <Timeline
-              items={d.timeline}
-              projectId={d.project.id}
-              repoUrl={d.project.repoUrl}
-              people={d.people}
-              groups={d.groups}
-              refs={d.refs}
-              viewerRole={d.viewer.role}
-              traceBase={staff ? traceBase : null}
-            />
-          </div>
         </section>
       </article>
 

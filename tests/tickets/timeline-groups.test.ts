@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { groupTimeline, tokensLabel, type AiReviewGroup, type TimelineEntry } from "@/lib/tickets/timeline-groups";
+import { groupTimeline, splitComments, tokensLabel, type AiReviewGroup, type TimelineEntry } from "@/lib/tickets/timeline-groups";
 import type { TimelineActor, TimelineItem } from "@/lib/tickets/timeline";
 
 let seq = 0;
@@ -145,5 +145,25 @@ describe("tokensLabel", () => {
     [58000, "약 6만"],
   ])("%i -> %s", (n, label) => {
     expect(tokensLabel(n)).toBe(label);
+  });
+});
+
+describe("splitComments", () => {
+  test("빈 목록은 둘 다 빈 목록", () => {
+    expect(splitComments([])).toEqual({ history: [], comments: [] });
+  });
+
+  test("댓글은 시간순(오래된 것부터) 그대로 댓글 쪽, 나머지는 이력 쪽에 순서를 지켜 남는다", () => {
+    const a = ev(1, "created");
+    const c1 = comment(2);
+    const b = ev(3, "claim");
+    const c2 = comment(4);
+    const j = judgment(5);
+    expect(splitComments([a, c1, b, c2, j])).toEqual({ history: [a, b, j], comments: [c1, c2] });
+  });
+
+  test("댓글이 없으면 이력은 입력 그대로", () => {
+    const items = [ev(1, "created"), ev(2, "close")];
+    expect(splitComments(items)).toEqual({ history: items, comments: [] });
   });
 });

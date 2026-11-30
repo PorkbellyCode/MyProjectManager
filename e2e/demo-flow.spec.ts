@@ -31,9 +31,10 @@ async function as(browser: Browser, who: Who): Promise<{ ctx: BrowserContext; pa
 
 const ticketStatus = (page: Page) => page.getByRole("status", { name: "티켓 상태" });
 const panel = (page: Page) => page.getByRole("region", { name: "처리" });
-const activity = (page: Page) => page.getByRole("region", { name: "활동" });
+const activity = (page: Page) => page.getByRole("region", { name: "활동 이력" });
+const comments = (page: Page) => page.getByRole("region", { name: "댓글" });
 
-// 활동은 AI 검토 묶음과 오래된 활동이 접혀 있다. 안쪽 행을 확인하기 전에 접힌 것을 모두 펼친다.
+// 활동 이력 섹션과 그 안의 AI 검토 묶음이 접혀 있다. 안쪽 행을 확인하기 전에 접힌 것을 모두 펼친다.
 async function expandActivity(page: Page) {
   const folded = activity(page).locator('button[aria-expanded="false"]:visible');
   while ((await folded.count()) > 0) await folded.first().click();
@@ -98,7 +99,7 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
   await box.click();
   await ai.page.keyboard.type("같은 메모를 묶는 요약 프롬프트 규칙을 확인하고 있어요.");
   await ai.page.getByRole("button", { name: "댓글 남기기" }).click();
-  await expect(activity(ai.page).getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
+  await expect(comments(ai.page).getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
 
   // 요청자: 알림(새 댓글)
   await req.page.goto("/notifications");
@@ -175,7 +176,9 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
   await expect(log.getByText("Claude").first()).toBeVisible();
   await expect(log.getByText(/제출했어요 → AI 기능 그룹/)).toBeVisible();
   await expect(log.getByText("가져갔어요")).toBeVisible();
-  await expect(log.getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
+  // 댓글은 이력이 아니라 댓글 섹션에만 있다.
+  await expect(log.getByText("요약 프롬프트 규칙을 확인하고 있어요")).toHaveCount(0);
+  await expect(comments(lead.page).getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
   await expect(log.getByText("처리 완료했어요")).toBeVisible();
   await expect(log.getByText("해결됐다고 확인했어요")).toBeVisible();
   await shot(lead.page, "task-17-timeline.png");

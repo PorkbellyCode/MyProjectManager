@@ -15,3 +15,20 @@ export function StatusText({ status, className }: { status: TicketStatus; classN
     </span>
   );
 }
+
+const pill = "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-sunken px-2 py-px text-xs font-medium text-text";
+
+/** 이력 한 줄 안의 작은 상태 배지: 색 점 + 상태 이름. */
+export function StatusBadge({ status, className }: { status: TicketStatus; className?: string }) {
+  return (
+    <span className={cn(pill, className)}>
+      <StatusDot status={status} />
+      {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+/** 상태가 아닌 분류(종결 사유·철회 종류)를 같은 모양의 작은 배지로. */
+export function TagBadge({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <span className={cn(pill, className)}>{children}</span>;
+}

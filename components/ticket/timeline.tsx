@@ -17,8 +17,9 @@ import { cn } from "@/lib/utils";
 import { aiScopeStyle, providerName, Sparkle } from "@/components/review/ai-frame";
 import { EvidenceLink, type EvidenceItem } from "@/components/review/evidence";
 import { TicketChip } from "./ticket-chip";
+import { StatusBadge, TagBadge } from "./status-badge";
 import { MarkdownView } from "./markdown";
-import { AiReviewFold, OlderActivity } from "./timeline-fold";
+import { AiReviewFold, HistorySection } from "./timeline-fold";
 
 type Ctx = {
   projectId: string;
@@ -40,11 +41,23 @@ type Row = {
   provider?: string;
   initial?: string;
   what: React.ReactNode;
+  /** 행동 문구 옆의 작은 배지(상태·종결 사유 종류). */
+  badge?: React.ReactNode;
+  /** 줄 아래 흐린 작은 글씨 한 줄(지시사항 버전·토큰 같은 메타). */
+  meta?: string;
+  /** 이벤트에 딸린 메모(종결 사유·철회 사유·이관 메모). 말풍선이 아니라 줄 아래 `라벨: 내용`으로 그린다. */
+  note?: { label: string; text: string };
   body?: React.ReactNode;
   trace?: string | null;
 };
 
-const fmt = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
+const fmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
+
+/** "11/30 13:37" 형식(한국 시각). */
+function stamp(at: Date): string {
+  const p = Object.fromEntries(fmt.formatToParts(at).map((x) => [x.type, x.value]));
+  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
+}
 
 const ROLE_NAME: Record<string, string> = {
   resolver: "검토",
@@ -68,10 +81,6 @@ function recTargetName(t: unknown, ctx: Ctx): string {
   return targetName(x.kind === "user" ? { targetUserId: x.userId } : { targetGroupId: x.groupId }, ctx);
 }
 
-function Quote({ children }: { children: React.ReactNode }) {
-  return <p className="whitespace-pre-wrap">{children}</p>;
-}
-
 function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
   const d = item.data as { id: string; type: string; from: Record<string, unknown> | null; to: Record<string, unknown> | null; reason: string | null };
   const to = d.to ?? {};
@@ -85,8 +94,8 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     provider: item.actor.provider,
     initial: item.actor.name?.slice(0, 1),
   };
-  const reason = d.reason?.trim() ? <Quote>{d.reason}</Quote> : undefined;
-  const row = (what: React.ReactNode, body?: React.ReactNode): Row => ({ ...base, what, body });
+  const reason = d.reason?.trim() ? { label: "사유", text: d.reason } : undefined;
+  const row = (what: React.ReactNode, extra: Partial<Pick<Row, "badge" | "note" | "body">> = {}): Row => ({ ...base, what, ...extra });
   switch (d.type) {
     case "review_stage_changed":
     case "commented":
@@ -102,9 +111,9 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "continueReview":
       return row("검토를 이어 가요");
     case "withdraw":
-      return row(`철회했어요 · ${WITHDRAW_LABEL[to.withdrawKind as WithdrawKind] ?? "AI 해소"}`);
+      return row("철회했어요", { badge: <TagBadge>{WITHDRAW_LABEL[to.withdrawKind as WithdrawKind] ?? "AI 해소"}</TagBadge> });
     case "submit":
-      return row(`제출했어요 → ${targetName(to, ctx)} · ${STATUS_LABEL[to.status as TicketStatus] ?? ""}`);
+      return row(`제출했어요 → ${targetName(to, ctx)}`, { badge: statusBadge(to.status) });
     case "accept":
       return row("수락했어요");
     case "claim":
@@ -112,16 +121,15 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "assignTarget":
       return row(`대상을 정했어요 → ${targetName(to, ctx)}`);
     case "transfer":
-      return row(`이관했어요 → ${targetName(to, ctx)}`, reason);
+      return row(`이관했어요 → ${targetName(to, ctx)}`, { note: reason && { label: "메모", text: reason.text } });
     case "hold":
-      return row("보류했어요", reason);
+      return row("보류했어요", { note: reason });
     case "resume":
       return row("다시 진행해요");
     case "resolve": {
       const refs = (to.linkedRefs as string[] | undefined) ?? [];
-      return row(
-        "처리 완료했어요",
-        refs.length ? (
+      return row("처리 완료했어요", {
+        body: refs.length ? (
           <ul className="flex flex-wrap gap-2">
             {refs.map((r) => (
               <li key={r}>
@@ -130,19 +138,19 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
             ))}
           </ul>
         ) : undefined,
-      );
+      });
     }
     case "confirmFixed":
       return row("해결됐다고 확인했어요");
     case "reopen":
-      return row("아직이라고 다시 열었어요", reason);
+      return row("아직이라고 다시 열었어요", { note: reason });
     case "close": {
       const why = CLOSE_REASON_LABEL[to.closeReason as CloseReason] ?? "종결";
       const note = (to.closeNote as string | null) ?? null;
-      return row(`종결했어요 · ${why}`, note ? <Quote>{note}</Quote> : undefined);
+      return row("종결했어요", { badge: <TagBadge>{why}</TagBadge>, note: note?.trim() ? { label: "사유", text: note } : undefined });
     }
     case "reopenClosed":
-      return row("종결된 티켓을 다시 열었어요", reason);
+      return row("종결된 티켓을 다시 열었어요", { note: reason });
     case "urgency_changed":
       return row(`긴급도를 ${URGENCY_LABEL[from.urgency as Urgency] ?? "?"} → ${josa(URGENCY_LABEL[to.urgency as Urgency] ?? "?", "으로/로")} 바꿨어요`);
     case "summary_edited":
@@ -153,14 +161,18 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
       return row(rec === chosen ? `보낼 곳을 확정했어요 · ${chosen} (AI 추천 그대로)` : `보낼 곳을 확정했어요 · ${chosen} (AI 추천: ${rec})`);
     }
     case "ai_note":
-      return row(d.reason ?? "비고를 남겼어요", aiNoteBody(to, ctx));
+      return row(d.reason ?? "비고를 남겼어요", { body: aiNoteBody(to, ctx) });
     case "wont_do_proposed":
-      return row("안 하기로 하자고 제안했어요", reason);
+      return row("안 하기로 하자고 제안했어요", { note: reason });
     case "group_deleted":
       return row("대상 그룹이 삭제되어 리드 큐로 옮겨졌어요");
     default:
-      return row(d.type, reason);
+      return row(d.type, { note: reason });
   }
+}
+
+function statusBadge(status: unknown): React.ReactNode {
+  return typeof status === "string" && status in STATUS_LABEL ? <StatusBadge status={status as TicketStatus} /> : undefined;
 }
 
 function aiNoteBody(to: Record<string, unknown>, ctx: Ctx): React.ReactNode {
@@ -229,17 +241,9 @@ function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
     ai: true,
     system: false,
     provider: item.actor.provider,
-    what: (
-      <>
-        {d.status === "failed" ? `${label} 판단에 실패했어요` : `${label} 판단을 마쳤어요`}
-        {staff && (d.profileVersion || tokens) && (
-          <span className="ml-2 font-mono text-xs text-faint">
-            {[d.profileVersion ? `지시사항 v${d.profileVersion}` : null, tokens].filter(Boolean).join(" · ")}
-          </span>
-        )}
-      </>
-    ),
-    body: staff && d.status === "failed" && d.error ? <Quote>{d.error}</Quote> : undefined,
+    what: d.status === "failed" ? `${label} 판단에 실패했어요` : `${label} 판단을 마쳤어요`,
+    meta: staff && (d.profileVersion || tokens) ? [d.profileVersion ? `지시사항 v${d.profileVersion}` : null, tokens].filter(Boolean).join(" · ") : undefined,
+    note: staff && d.status === "failed" && d.error ? { label: "오류", text: d.error } : undefined,
     trace: staff && d.traceId && ctx.traceBase ? `${ctx.traceBase.replace(/\/$/, "")}/trace/${encodeURIComponent(d.traceId)}` : null,
   };
 }
@@ -322,35 +326,21 @@ function turnRow(item: TimelineItem, ctx: Ctx): Row | null {
   }
 }
 
-function commentRow(item: TimelineItem): Row {
-  const d = item.data as { id: string; body: string };
-  return {
-    key: d.id,
-    at: item.at,
-    who: item.actor.name ?? "알 수 없음",
-    ai: false,
-    system: false,
-    initial: item.actor.name?.slice(0, 1),
-    what: "댓글",
-    body: <MarkdownView source={d.body} className="text-sm" />,
-  };
-}
-
 const toRow = (item: TimelineItem, ctx: Ctx): Row | null => {
   if (item.kind === "event") return eventRow(item, ctx);
   if (item.kind === "judgment") return judgmentRow(item, ctx);
   if (item.kind === "review_turn") return turnRow(item, ctx);
-  return commentRow(item);
+  return null; // 댓글은 이력이 아니라 댓글 섹션이 그린다.
 };
 
 /** 화면에 그려지지 않는 이벤트(단계 변경·댓글 알림)는 묶거나 셈하기 전에 뺀다. */
 const hidden = (item: TimelineItem) =>
   item.kind === "event" && ((item.data as { type?: string }).type === "review_stage_changed" || (item.data as { type?: string }).type === "commented");
 
-/** 처음에 보이는 최상위 행 수. 묶음은 1행으로 센다. */
-const VISIBLE_ROWS = 10;
-
 const hm = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
+
+/** 시각은 줄 끝에 붙이고(좁으면 다음 줄 오른쪽) 행동 문구와 모양을 달리한다: 흐린 작은 고정폭 글씨. */
+const TIME = "ml-auto shrink-0 whitespace-nowrap font-mono text-xs text-faint";
 
 function RowItem({ r, i }: { r: Row; i: number }) {
   return (
@@ -365,22 +355,29 @@ function RowItem({ r, i }: { r: Row; i: number }) {
         {r.ai ? <Sparkle className="size-3.5" /> : r.system ? <span className="size-1.5 rounded-full bg-faint" /> : r.initial}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className={cn("font-semibold", r.ai ? "text-ai-text" : r.system ? "text-muted-text" : "text-text")}>
             {r.ai && <span className="sr-only">AI </span>}
             {r.who}
           </span>
-          <span className="text-muted-text">{r.what}</span>
-          <time dateTime={r.at.toISOString()} className="font-mono text-xs text-faint">
-            {fmt.format(r.at)}
-          </time>
+          <span className="min-w-0 text-text">{r.what}</span>
+          {r.badge}
           {r.trace && (
             <a href={r.trace} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-ai-text underline underline-offset-2">
               실행 추적 보기
               <ExternalLink className="size-3" aria-hidden />
             </a>
           )}
+          <time dateTime={r.at.toISOString()} className={TIME}>
+            {stamp(r.at)}
+          </time>
         </div>
+        {r.meta && <p className="font-mono text-xs text-faint">{r.meta}</p>}
+        {r.note && (
+          <p className="whitespace-pre-wrap text-[13px] leading-[1.6] text-faint [overflow-wrap:anywhere]">
+            {r.note.label}: {r.note.text}
+          </p>
+        )}
         {r.body && (
           <div className={cn("rounded-[10px] px-3.5 py-3 text-sm leading-[1.7]", r.ai ? "border border-ai-ring bg-ai-tint" : "bg-sunken")}>{r.body}</div>
         )}
@@ -408,14 +405,14 @@ function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number 
             <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ai-tint text-ai-text ring-1 ring-ai-ring">
               <Sparkle className="size-3.5" />
             </div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span className="font-semibold text-ai-text">
                 <span className="sr-only">AI </span>
                 {providerName(provider) ?? "AI"}
               </span>
-              <span className="text-muted-text">{["AI 검토", ...parts].join(" · ")}</span>
+              <span className="text-text">{["AI 검토", ...parts].join(" · ")}</span>
               {g.failed && <span className="font-medium text-destructive">실패</span>}
-              <span className="font-mono text-xs text-faint">{start === end ? start : `${start}–${end}`}</span>
+              <span className={TIME}>{`${stamp(g.from).split(" ")[0]} ${start === end ? start : `${start}–${end}`}`}</span>
             </div>
           </>
         }
@@ -429,25 +426,46 @@ function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number 
 }
 
 /**
- * 티켓 활동 전체(이벤트·AI 판단·검토 카드·댓글), 최신순. 한 번의 AI 검토는 한 줄 요약으로 묶여 접혀 있고(펼치면 진행 순서),
- * 최상위 10행을 넘는 오래된 활동은 "이전 활동 N건 더 보기"로 접는다. AI 항목은 원 안의 ✦ + 제공자 이름 + 연한 바탕(디자인 규칙 4),
- * 사람은 이름 첫 글자. 리드·개발자에게는 판단의 지시사항 버전·토큰과 (있으면) "실행 추적 보기"가 보인다.
+ * 활동 이력 섹션(댓글은 뺀다), 최신순. 머리(제목 + 개수 + 펼치기/접기)만 보이고 목록은 기본 접힘이다.
+ * 한 번의 AI 검토는 한 줄 요약으로 묶여 접혀 있다(펼치면 진행 순서). AI 항목은 원 안의 ✦ + 제공자 이름 + 연한 바탕(디자인 규칙 4),
+ * 사람은 이름 첫 글자. 이벤트에 딸린 사유·메모는 말풍선이 아니라 줄 아래 흐린 글씨로, 시각은 줄 끝에 따로 둔다.
+ * 리드·개발자에게는 판단의 지시사항 버전·토큰과 (있으면) "실행 추적 보기"가 보인다.
  */
-export function Timeline({ items, ...ctx }: Ctx & { items: TimelineItem[] }) {
+export function ActivityHistory({ items, ...ctx }: Ctx & { items: TimelineItem[] }) {
   const entries = groupTimeline(items.filter((it) => !hidden(it)));
-  if (entries.length === 0) return <p className="text-sm text-faint">아직 활동이 없어요.</p>;
-
   const render = (e: (typeof entries)[number], i: number) => {
     if (e.kind === "ai_review") return <ReviewGroupItem key={e.items[0].data.id} g={e} ctx={ctx} i={i} />;
     const r = toRow(e, ctx);
     return r ? <RowItem key={r.key} r={r} i={i} /> : null;
   };
-  const older = entries.slice(VISIBLE_ROWS);
-
   return (
-    <ol className="flex flex-col">
-      {entries.slice(0, VISIBLE_ROWS).map(render)}
-      {older.length > 0 && <OlderActivity count={older.length}>{older.map((e, i) => render(e, i))}</OlderActivity>}
-    </ol>
+    <HistorySection count={entries.length}>
+      {entries.length === 0 ? <p className="text-sm text-faint">아직 활동이 없어요.</p> : <ol className="flex flex-col">{entries.map(render)}</ol>}
+    </HistorySection>
+  );
+}
+
+/** 댓글 목록(오래된 것부터). 작성자 + 시각(오른쪽, 흐림) + 본문 말풍선. 댓글이 없으면 한 줄 안내. */
+export function CommentList({ items }: { items: TimelineItem[] }) {
+  if (items.length === 0) return <p className="text-sm text-faint">아직 댓글이 없어요.</p>;
+  return (
+    <ul className="flex flex-col gap-4">
+      {items.map((it) => {
+        const d = it.data as { id: string; body: string };
+        return (
+          <li key={d.id} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-x-2 text-sm">
+              <span className="font-semibold text-text">{it.actor.name ?? "알 수 없음"}</span>
+              <time dateTime={it.at.toISOString()} className={TIME}>
+                {stamp(it.at)}
+              </time>
+            </div>
+            <div className="rounded-[10px] bg-sunken px-3.5 py-3 text-sm leading-[1.7]">
+              <MarkdownView source={d.body} className="text-sm" />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

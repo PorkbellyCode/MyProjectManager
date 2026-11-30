@@ -27,7 +27,6 @@ export function CommentBox({ projectId, ticketId }: { projectId: string; ticketI
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-2">
-      <span className="text-[13px] text-muted-text">댓글</span>
       <Controller
         control={form.control}
         name="body"
