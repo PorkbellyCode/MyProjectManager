@@ -20,6 +20,8 @@ import {
 import type { Category, TicketStatus } from "@/lib/db/schema/tickets";
 import { DEFAULT_REQUIRED_FIELDS } from "@/lib/agents/interview";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { requireAiReady } from "@/lib/ai/readiness";
+import { MissingAiKeyError } from "@/lib/ai/registry";
 import { encrypt } from "@/lib/crypto";
 import { enqueue } from "@/lib/jobs/queue";
 import { parseRepoUrl } from "@/lib/repo/sources/github";
@@ -321,6 +323,12 @@ export async function hasActiveRepoJob(db: Db, projectId: string): Promise<boole
 
 /** 다시 분석. 이미 대기·진행 중이면 새로 만들지 않는다. 만들었으면 true. */
 export async function requestReanalysis(db: Db, projectId: string): Promise<boolean> {
+  try {
+    await requireAiReady(db, projectId, "repoAnalysis");
+  } catch (e) {
+    if (e instanceof MissingAiKeyError) throw new ProjectRuleError("레포 분석에는 AI API 키가 필요해요.");
+    throw e;
+  }
   if (await hasActiveRepoJob(db, projectId)) return false;
   await enqueue(db, "repo.analyze", { projectId });
   return true;

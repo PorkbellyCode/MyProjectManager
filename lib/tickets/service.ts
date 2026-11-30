@@ -1,8 +1,9 @@
 import { and, eq, max, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { getMembership, ForbiddenError } from "@/lib/access";
-import { groupMembers, groups, projects, ticketEvents, ticketSubscriptions, tickets } from "@/lib/db/schema";
+import { groupMembers, groups, ticketEvents, ticketSubscriptions, tickets } from "@/lib/db/schema";
 import type { Category, Urgency } from "@/lib/db/schema";
+import { getAiReadiness } from "@/lib/ai/readiness";
 import { emitNotifications } from "@/lib/notifications/emit";
 import { applyAction, TransitionError, type ActorCtx, type TicketAction } from "./state-machine";
 import { validateTarget, type Target } from "./targets";
@@ -75,7 +76,7 @@ export async function createDraft(
   return db.transaction(async (tx) => {
     // 같은 프로젝트의 동시 생성이 같은 번호를 잡지 않도록 프로젝트 단위로 직렬화한다.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.projectId}))`);
-    const [project] = await tx.select({ isDemo: projects.isDemo }).from(projects).where(eq(projects.id, input.projectId));
+    const aiAvailable = (await getAiReadiness(tx, input.projectId)).ticketReview.ok;
     const [{ n }] = await tx.select({ n: max(tickets.number) }).from(tickets).where(eq(tickets.projectId, input.projectId));
     const [t] = await tx
       .insert(tickets)
@@ -87,7 +88,7 @@ export async function createDraft(
         body: input.body,
         category: input.category,
         urgency: input.urgency,
-        aiAvailable: project.isDemo,
+        aiAvailable,
         ...targetColumns(target),
       })
       .returning();

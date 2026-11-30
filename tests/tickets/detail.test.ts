@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 import { createTestDb } from "../helpers/db";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import { groups, ticketEvents, tickets } from "@/lib/db/schema";
@@ -23,6 +23,7 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     const req = await signUp(auth, "req@d.com", "요청");
     const outsider = await signUp(auth, "out@d.com", "외부");
     const { project, orgId } = await makeProject(db, auth, "detail-proj", lead.id, { isDemo: true });
+    await enableAi(db, project.id, lead.id);
     const other = await makeProject(db, auth, "detail-other", outsider.id);
     await addMember(auth, orgId, dev.id, "developer");
     await addMember(auth, orgId, req.id, "requester");

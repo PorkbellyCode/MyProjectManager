@@ -7,6 +7,7 @@ vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1", APP_ENCRYPTION_KEY: "MDEy
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 import { createTestDb } from "../helpers/db";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
@@ -106,6 +107,7 @@ describe("시연 시드", () => {
     const auth = createAuth(db);
     const lead = await signUp(auth, "other-lead@x.com", "다른 리드");
     const other = await makeProject(db, auth, "other-demo", lead.id, { isDemo: true, name: DEMO_PROJECT_NAME + " 복제" });
+    await ensureDefaultProfiles(db, other.project.id, lead.id);
     const t = await createDraft(db, { projectId: other.project.id, authorId: lead.id, title: "메모 이어가기 버튼이 없어졌어요", body: "안 보여요", category: "defect", urgency: "normal" });
     expect(await respondWithRules(ctxFor("해소 확인", t), db)).toEqual({ kind: "none", message: "", evidence: [] });
   });

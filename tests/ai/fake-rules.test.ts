@@ -1,15 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { asc, eq } from "drizzle-orm";
 
-vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1" } }));
+vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1", APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" } }));
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 import { createTestDb } from "../helpers/db";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import { groups, ticketReviewTurns, ticketSummaries, tickets } from "@/lib/db/schema";
-import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { DEFAULT_REQUIRED_FIELDS, interviewSystem } from "@/lib/agents/interview";
 import { setFakeResponder } from "@/lib/ai/fake";
 import { answeredValues, interviewFields, registerFakeRules, respondWithRules, toFakeInput } from "@/lib/ai/fake-rules";
@@ -31,7 +30,7 @@ describe("가짜 AI 규칙 표(MPM_FAKE_AI=1, R3)", () => {
     const req = await signUp(auth, "req@f.com", "요청자");
     const { project, orgId } = await makeProject(db, auth, "fake-proj", lead.id, { isDemo: true });
     await addMember(auth, orgId, req.id, "requester");
-    await ensureDefaultProfiles(db, project.id, lead.id);
+    await enableAi(db, project.id, lead.id);
     // 이름순: 백엔드 < 프론트엔드 (만든 순서와 반대로 넣어 정렬을 확인한다)
     const [front] = await db.insert(groups).values({ projectId: project.id, name: "프론트엔드" }).returning();
     const [back] = await db.insert(groups).values({ projectId: project.id, name: "백엔드" }).returning();

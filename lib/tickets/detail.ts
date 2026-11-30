@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
+import { getAiReadiness } from "@/lib/ai/readiness";
 import { groups, member, projects, ticketEvents, ticketReviewTurns, ticketSummaries, tickets, user, type AiProvider } from "@/lib/db/schema";
 import type { ReviewTurnKind, SummaryOrigin } from "@/lib/db/schema/review";
 import type { CloseReason } from "@/lib/db/schema/tickets";
@@ -54,12 +55,13 @@ export async function getNewTicketContext(db: Db, projectId: string, userId: str
   if (!isUuid(projectId)) return null;
   const m = await getMembership(db, projectId, userId);
   if (!m) return null;
-  const [[p], targets] = await Promise.all([
+  const [[p], targets, readiness] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, projectId)),
     listTargetOptions(db, projectId),
+    getAiReadiness(db, projectId),
   ]);
   if (!p) return null;
-  return { project: { id: p.id, name: p.name, aiAvailable: p.isDemo, provider: p.defaultProvider }, targets };
+  return { project: { id: p.id, name: p.name, aiAvailable: readiness.ticketReview.ok, provider: p.defaultProvider }, targets };
 }
 
 export const targetOf = (t: Pick<Ticket, "targetUserId" | "targetGroupId">): Target =>

@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
-import { addMember, makeProject, signUp } from "../helpers/world";
+import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import {
@@ -14,7 +15,6 @@ import {
   ticketSummaries,
   tickets,
 } from "@/lib/db/schema";
-import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
 import { ForbiddenError } from "@/lib/access";
 import { createDraft, getActorCtx, performAction, TicketNotFoundError } from "@/lib/tickets/service";
@@ -54,11 +54,12 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     const req2 = await signUp(auth, "req2@x.com", "요청자2");
     const { project, orgId } = await makeProject(db, auth, "sub-proj", lead.id, { isDemo: true });
     const plain = await makeProject(db, auth, "sub-plain", lead.id);
+    await ensureDefaultProfiles(db, plain.project.id, lead.id);
     await addMember(auth, orgId, dev.id, "developer");
     await addMember(auth, orgId, dev2.id, "developer");
     await addMember(auth, orgId, req.id, "requester");
     await addMember(auth, orgId, req2.id, "requester");
-    await ensureDefaultProfiles(db, project.id, lead.id);
+    await enableAi(db, project.id, lead.id);
     const [group] = await db.insert(groups).values({ projectId: project.id, name: "프론트", scopeDescription: "화면" }).returning();
     return { auth, lead, dev, dev2, req, req2, project, plain: plain.project, group };
   }

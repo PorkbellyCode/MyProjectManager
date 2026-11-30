@@ -17,6 +17,7 @@ import {
   ticketSubscriptions,
   tickets,
 } from "@/lib/db/schema";
+import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { decrypt } from "@/lib/crypto";
 import { upsertGroup, setGroupMembers } from "@/lib/groups/service";
 import {
@@ -100,7 +101,15 @@ describe("createProject", () => {
 });
 
 describe("requestReanalysis", () => {
+  test("키 없으면 재분석 작업을 만들지 않는다", async () => {
+    const before = (await db.select().from(jobs)).length;
+    await expect(requestReanalysis(db, projectId)).rejects.toThrow("레포 분석에는 AI API 키가 필요해요.");
+    await expect(requestReanalysis(db, projectId)).rejects.toBeInstanceOf(ProjectRuleError);
+    expect((await db.select().from(jobs)).length).toBe(before);
+  });
+
   test("이미 대기 중이면 새로 만들지 않는다", async () => {
+    await insertAiKeyUnchecked(db, { projectId, provider: "openai", key: "sk-test-0000-fixture", actorId: lead.id });
     expect(await requestReanalysis(db, projectId)).toBe(false);
     await db.update(jobs).set({ status: "done" });
     expect(await requestReanalysis(db, projectId)).toBe(true);

@@ -1,9 +1,11 @@
 import { and, desc, eq } from "drizzle-orm";
-import type { LanguageModel } from "ai";
+import { APICallError, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { groups, repoSnapshots } from "@/lib/db/schema";
-import { runRoleAgent } from "@/lib/ai/run-agent";
+import { AgentTimeoutError, runRoleAgent } from "@/lib/ai/run-agent";
+import { MissingAiKeyError } from "@/lib/ai/registry";
+import { redactSecrets } from "@/lib/ai/redact";
 import { getActiveProfile } from "@/lib/agents/profiles";
 import { getRepoSource, RepoSourceError, type RepoFacts, type RepoSource } from "@/lib/repo/source";
 
@@ -28,9 +30,18 @@ export type AnalyzeDeps = {
 
 export type AnalyzeResult = { snapshotId: string; status: "ok" | "failed" };
 
-function errorText(err: unknown): string {
-  if (err instanceof RepoSourceError) return `${err.code}: ${err.message}`;
-  return err instanceof Error ? err.message : String(err);
+/** 스냅샷 error 형식: `source:<code>: <msg>` / `ai:<code>: <msg>`. 메시지는 키 모양을 가린다. */
+function errorText(err: unknown, stage: "source" | "ai"): string {
+  const msg = redactSecrets(err instanceof Error ? err.message : String(err));
+  if (stage === "source") return `source:${err instanceof RepoSourceError ? err.code : "unknown"}: ${msg}`;
+  return `ai:${aiErrorCode(err)}: ${msg}`;
+}
+
+function aiErrorCode(err: unknown): "missing_key" | "rejected" | "timeout" | "unknown" {
+  if (err instanceof MissingAiKeyError) return "missing_key";
+  if (err instanceof AgentTimeoutError) return "timeout";
+  if (APICallError.isInstance(err) && (err.statusCode === 401 || err.statusCode === 403)) return "rejected";
+  return "unknown";
 }
 
 /** 모델이 돌려준 groupId 중 이 프로젝트의 그룹이 아닌 것은 null로 고친다. */
@@ -80,7 +91,7 @@ export async function analyzeRepo(db: Db, projectId: string, deps: AnalyzeDeps =
       facts: null,
       overview: null,
       status: "failed",
-      error: errorText(err),
+      error: errorText(err, "source"),
     });
     if (err.code === "rate_limited" || err.code === "unknown") throw err;
     return { snapshotId, status: "failed" };
@@ -112,7 +123,7 @@ export async function analyzeRepo(db: Db, projectId: string, deps: AnalyzeDeps =
       facts,
       overview: null,
       status: "failed",
-      error: errorText(err),
+      error: errorText(err, "ai"),
     });
     return { snapshotId, status: "failed" };
   }

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { eq } from "drizzle-orm";
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { createTestDb } from "../helpers/db";
 import { makeProject, signUp } from "../helpers/world";
@@ -8,6 +9,7 @@ import type { Db } from "@/lib/db";
 import { groups, jobs, repoSnapshots } from "@/lib/db/schema";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { analyzeRepo, getLatestSnapshot, updateOverviewTags } from "@/lib/agents/repo-analyst";
+import { repoFailureText } from "@/lib/repo/messages";
 import { RepoSourceError, type RepoFacts, type RepoSource } from "@/lib/repo/source";
 import { enqueue, runPending } from "@/lib/jobs/queue";
 import { handlers } from "@/lib/jobs/handlers";
@@ -131,6 +133,57 @@ describe("analyzeRepo", () => {
     expect(snap).toMatchObject({ status: "failed", overview: null });
     expect(snap?.facts).toMatchObject({ repoLabel: "acme/app" });
     expect(snap?.error).toBeTruthy();
+  });
+});
+
+describe("analyzeRepo 실패 구분", () => {
+  const throwing = (err: Error) =>
+    new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw err;
+      },
+    });
+  const apiError = (statusCode: number, message: string) =>
+    new APICallError({ message, url: "https://api.example.com", requestBodyValues: {}, statusCode, isRetryable: false });
+
+  test("출처 단계 실패는 source: 접두", async () => {
+    await analyzeRepo(db, projectId, { source: failingSource("not_found"), model: modelReturning({}) });
+    const snap = await getLatestSnapshot(db, projectId);
+    expect(snap?.error).toBe("source:not_found: boom not_found");
+    expect(repoFailureText(snap!.error)).toBe("레포를 찾을 수 없어요");
+  });
+
+  test("AI 단계 실패는 ai: 접두, 문구 구분, 키 모양은 저장값에서 가려진다", async () => {
+    const secret = "sk-ant-api03-SECRETSECRETSECRET";
+    const res = await analyzeRepo(db, projectId, { source: okSource, model: throwing(apiError(401, `invalid x-api-key ${secret}`)) });
+    expect(res.status).toBe("failed");
+    const snap = await getLatestSnapshot(db, projectId);
+    expect(snap?.error).toMatch(/^ai:rejected: /);
+    expect(snap?.error).not.toContain("SECRETSECRET");
+    expect(snap?.error).not.toContain("sk-ant-");
+    expect(repoFailureText(snap!.error)).toBe("AI 키가 거절됐어요");
+    expect(snap?.facts).toMatchObject({ repoLabel: "acme/app" });
+  });
+
+  test("403도 rejected, 그 밖의 상태·일반 오류는 unknown, 시간 초과는 timeout", async () => {
+    await analyzeRepo(db, projectId, { source: okSource, model: throwing(apiError(403, "forbidden")) });
+    expect((await getLatestSnapshot(db, projectId))?.error).toMatch(/^ai:rejected: /);
+    await analyzeRepo(db, projectId, { source: okSource, model: throwing(apiError(500, "server")) });
+    expect((await getLatestSnapshot(db, projectId))?.error).toMatch(/^ai:unknown: /);
+    await analyzeRepo(db, projectId, { source: okSource, model: modelReturning({ nope: true }) });
+    expect(repoFailureText((await getLatestSnapshot(db, projectId))!.error)).toBe("AI 분석 중 문제가 생겼어요");
+    await analyzeRepo(db, projectId, { source: okSource, timeoutMs: 10, model: new MockLanguageModelV4({ doGenerate: () => new Promise(() => {}) }) });
+    const snap = await getLatestSnapshot(db, projectId);
+    expect(snap?.error).toMatch(/^ai:timeout: /);
+    expect(repoFailureText(snap!.error)).toBe("AI 분석 시간이 초과됐어요");
+  });
+
+  test("키 없이 실제 모델을 만들면 ai:missing_key", async () => {
+    const res = await analyzeRepo(db, projectId, { source: okSource });
+    expect(res.status).toBe("failed");
+    const snap = await getLatestSnapshot(db, projectId);
+    expect(snap?.error).toMatch(/^ai:missing_key: /);
+    expect(repoFailureText(snap!.error)).toBe("AI API 키가 없어요");
   });
 });
 
