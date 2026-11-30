@@ -12,7 +12,7 @@ import { showProjectName, type NotificationItem } from "@/lib/notifications/item
 
 const notifyBadge = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
 
-type Load = { status: "loading" } | { status: "error" } | { status: "ready"; items: NotificationItem[] };
+type Load = { status: "loading" } | { status: "error" } | { status: "ready"; items: NotificationItem[]; unreadTotal: number };
 
 /**
  * 알림 팝오버 안쪽. 열릴 때마다(= 마운트될 때마다) 최신 10건을 서버에서 다시 가져온다.
@@ -30,9 +30,9 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
     fetch("/api/notifications", { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
-        return (await res.json()) as { items: NotificationItem[] };
+        return (await res.json()) as { items: NotificationItem[]; unreadTotal: number };
       })
-      .then(({ items }) => !cancelled && setLoad({ status: "ready", items }))
+      .then(({ items, unreadTotal }) => !cancelled && setLoad({ status: "ready", items, unreadTotal }))
       .catch(() => !cancelled && setLoad({ status: "error" }));
     return () => {
       cancelled = true;
@@ -40,9 +40,19 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
   }, [attempt]);
 
   const items = load.status === "ready" ? load.items : [];
-  const unread = items.filter((i) => !i.read).length;
+  const unread = load.status === "ready" ? load.unreadTotal : 0;
+  const [opening, setOpening] = useState(false);
+  /** ids가 없으면 전부. 목록의 읽지 않음 표시와 전체 읽지 않은 수를 함께 맞춘다. */
   const markRead = (ids?: string[]) =>
-    setLoad((l) => (l.status === "ready" ? { status: "ready", items: l.items.map((i) => (!ids || ids.includes(i.id) ? { ...i, read: true } : i)) } : l));
+    setLoad((l) => {
+      if (l.status !== "ready") return l;
+      const flipped = l.items.filter((i) => !i.read && (!ids || ids.includes(i.id))).length;
+      return {
+        status: "ready",
+        items: l.items.map((i) => (!ids || ids.includes(i.id) ? { ...i, read: true } : i)),
+        unreadTotal: ids ? Math.max(0, l.unreadTotal - flipped) : 0,
+      };
+    });
 
   function retry() {
     setLoad({ status: "loading" });
@@ -52,6 +62,8 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
   async function open(e: React.MouseEvent<HTMLAnchorElement>, item: NotificationItem, href: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
+    if (opening) return; // 더블클릭으로 두 번 처리하지 않는다
+    setOpening(true);
     if (!item.read) {
       markRead([item.id]);
       await markNotificationsReadAction({ ids: [item.id] }).catch(() => null);
@@ -111,7 +123,7 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {load.status === "error" && (
-          <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
+          <div role="alert" className="flex flex-col items-center gap-3 px-4 py-8 text-center">
             <p className="text-sm text-muted-text">알림을 불러오지 못했어요</p>
             <Button type="button" variant="outline" size="sm" onClick={retry}>
               다시 시도

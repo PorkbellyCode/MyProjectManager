@@ -64,8 +64,9 @@ describe("GET /api/notifications", () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    const { items } = (await res.json()) as { items: { reason: string; kind: string; read: boolean; time: string; at: string; actorName: string; ticket: { id: string; projectId: string; projectName: string; number: number; title: string } }[] };
+    const { items, unreadTotal } = (await res.json()) as { unreadTotal: number; items: { reason: string; kind: string; read: boolean; time: string; at: string; actorName: string; ticket: { id: string; projectId: string; projectName: string; number: number; title: string } }[] };
     expect(items).toHaveLength(10);
+    expect(unreadTotal).toBe(12); // 10건 밖의 읽지 않은 것도 센다, 남의 것은 제외
     expect(items.map((i) => i.reason)).toEqual(Array.from({ length: 10 }, (_, k) => `사유 ${11 - k}`));
     expect(items.some((i) => i.reason === "남의 것")).toBe(false);
     expect(items[0]).toMatchObject({
@@ -80,6 +81,6 @@ describe("GET /api/notifications", () => {
 
   test("알림이 없으면 빈 목록", async () => {
     const res = await GET();
-    expect(await res.json()).toEqual({ items: [] });
+    expect(await res.json()).toEqual({ items: [], unreadTotal: 0 });
   });
 });

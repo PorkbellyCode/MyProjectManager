@@ -71,3 +71,37 @@ test("불러오기에 실패하면 안내와 다시 시도가 나오고, 다시 
   await popover(page).getByRole("button", { name: "다시 시도" }).click();
   await expect(popover(page).getByRole("link", { name: new RegExp(t.title) })).toBeVisible();
 });
+
+test("목록 10건이 모두 읽음이어도 읽지 않은 알림이 더 있으면 모두 읽음이 켜져 있다", async ({ page }) => {
+  await loginFe(page);
+  await page.route("**/api/notifications", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { items: { read: boolean }[]; unreadTotal: number };
+    await route.fulfill({ response: res, json: { items: body.items.map((i) => ({ ...i, read: true })), unreadTotal: 3 } });
+  });
+  await bell(page).click();
+  await expect(popover(page).getByRole("button", { name: "모두 읽음" })).toBeEnabled();
+});
+
+test("뒤로 가기로 화면이 바뀌면 열려 있던 팝오버가 닫힌다", async ({ page }) => {
+  await loginFe(page);
+  await page.goto("/notifications");
+  await page.locator("html[data-shell-ready]").waitFor({ state: "attached" });
+  await bell(page).click();
+  await expect(popover(page)).toBeVisible();
+  await page.goBack();
+  await page.waitForURL(/\/p\/.+\/tickets/);
+  await expect(popover(page)).toHaveCount(0);
+});
+
+test("새 알림 토스트의 보기를 누르면 팝오버가 열린다", async ({ page }) => {
+  await page.clock.install(); // 폴링 타이머가 만들어지기 전에 가짜 시계를 깐다
+  await loginFe(page);
+  const current = await unreadCount(page);
+  await page.route("**/api/notifications/unread", (route) => route.fulfill({ json: { count: current + 2 } }));
+  await page.clock.fastForward(31_000);
+  await expect(page.getByText("새 알림이 2건 도착했어요")).toBeVisible();
+  await page.getByRole("button", { name: "보기" }).click();
+  await expect(popover(page)).toBeVisible();
+  expect(page.url()).not.toMatch(/\/notifications$/);
+});

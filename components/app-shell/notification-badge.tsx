@@ -20,7 +20,14 @@ export function NotificationBadge({ initial }: { initial: number }) {
   const [count, setCount] = useState(initial);
   const [seen, setSeen] = useState(initial);
   const [open, setOpen] = useState(false);
-  const active = usePathname() === "/notifications";
+  const pathname = usePathname();
+  const active = pathname === "/notifications";
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    // 뒤로·앞으로 가기 등 어떤 이동이든 팝오버는 닫는다(렌더 중 상태 맞추기).
+    setSeenPath(pathname);
+    setOpen(false);
+  }
   const last = useRef(initial);
   if (seen !== initial) {
     // 서버 렌더가 새 개수를 내려보냈다(이동·새로 고침). 렌더 중 상태 맞추기(React 권장 패턴).
@@ -76,6 +83,7 @@ export function NotificationBadge({ initial }: { initial: number }) {
         <button
           type="button"
           aria-label={count > 0 ? `알림 ${count}건` : "알림"}
+          aria-current={active ? "page" : undefined}
           title="알림"
           className={cn(
             "relative flex size-10 items-center pointer-coarse:size-11 justify-center rounded-lg border text-text transition-[transform,background-color] duration-[120ms] hover:-translate-y-px",
