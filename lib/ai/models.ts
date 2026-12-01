@@ -22,3 +22,26 @@ export function defaultModelFor(provider: AiProvider, role: AgentRole): string {
   const tier = role === "resolver" ? "small" : "mid";
   return `${provider}:${MODEL_DEFAULTS[provider][tier]}`;
 }
+
+export type ModelChoice = { provider: AiProvider; id: string; label: string; description: string };
+
+/** 화면에서 고를 수 있는 모델의 전체 목록(정해진 목록만 선택 가능). 제공자 순서 = 화면 순서. */
+export const MODEL_CHOICES: readonly ModelChoice[] = [
+  { provider: "anthropic", id: "claude-haiku-5-5", label: "Claude Haiku 5.5", description: "빠름·저렴" },
+  { provider: "anthropic", id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", description: "균형" },
+  { provider: "anthropic", id: "claude-opus-5-5", label: "Claude Opus 5.5", description: "강함·비쌈" },
+  { provider: "openai", id: "gpt-5.4-mini", label: "GPT-5.4 mini", description: "빠름·저렴" },
+  { provider: "openai", id: "gpt-5.5", label: "GPT-5.5", description: "균형" },
+  { provider: "google", id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", description: "빠름·저렴" },
+  { provider: "google", id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", description: "균형" },
+];
+
+/** 프로필에 저장되는 `"<provider>:<model>"` 값. */
+export function modelValue(choice: Pick<ModelChoice, "provider" | "id">): string {
+  return `${choice.provider}:${choice.id}`;
+}
+
+/** 저장된 모델 값이 정해진 목록 안에 있는가. */
+export function isAllowedModel(modelId: string): boolean {
+  return MODEL_CHOICES.some((c) => modelValue(c) === modelId);
+}

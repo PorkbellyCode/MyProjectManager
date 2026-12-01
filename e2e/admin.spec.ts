@@ -312,3 +312,38 @@ test("⑧ 키가 없으면 레포·새 티켓·에이전트 화면이 안내하�
   await page.goto(`/p/${newProjectId}/admin/agents`);
   await expect(page.getByText("키 없음", { exact: true })).toHaveCount(0);
 });
+
+test("⑨ 해소 검사 모델을 Sonnet으로 바꿔 저장하면 새 버전이 되고, 키 없는 ChatGPT 그룹은 고를 수 없다", async ({ page }) => {
+  // ⑧에서 이 프로젝트에 Claude(가짜) 키를 등록했다. 해소 검사는 ②에서 이미 v2라서 모델 변경은 v3이 된다.
+  await login(page, "lead");
+  await page.goto(`/p/${newProjectId}/admin/agents`);
+  await page.waitForLoadState("networkidle");
+  const card = page.getByRole("region", { name: "해소 검사 에이전트" });
+  const trigger = card.getByRole("combobox", { name: "해소 검사 모델" });
+  await expect(trigger).toContainText("Claude Haiku 5.5");
+  const save = card.getByRole("button", { name: "저장 (새 버전)" });
+  await expect(save).toBeDisabled();
+
+  await trigger.click();
+  // 키가 없는 ChatGPT·Gemini 그룹은 비활성이다.
+  await expect(page.getByText("ChatGPT (키 없음)")).toBeVisible();
+  await expect(page.getByRole("option", { name: /GPT-5\.5/ })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("option", { name: /Gemini 3\.5 Flash$/ })).toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("option", { name: /Claude Sonnet 5\.5/ }).click();
+  await expect(trigger).toContainText("Claude Sonnet 5.5");
+  await expect(save).toBeEnabled();
+  await save.click();
+
+  await expect(card.getByText("현재 v3")).toBeVisible();
+  await expect(trigger).toContainText("Claude Sonnet 5.5");
+  await expect(card.getByRole("list", { name: "해소 검사 버전 목록" }).getByText("v3")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "해소 검사 에이전트" }).getByRole("combobox", { name: "해소 검사 모델" })).toContainText("Claude Sonnet 5.5");
+  await expect(page.getByText("도구는 바꿀 수 없어요.").first()).toBeVisible();
+  // 도구는 사람이 읽는 이름의 칩이고, 눌러서(키보드 포함) 설명과 원래 이름을 본다.
+  const chip = page.getByRole("region", { name: "해소 검사 에이전트" }).getByRole("button", { name: "비슷한 티켓 찾기" });
+  await chip.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("이 프로젝트의 티켓 중 내용이 비슷한 것을 찾아봐요.")).toBeVisible();
+  await expect(page.getByText("searchTickets", { exact: true })).toBeVisible();
+});

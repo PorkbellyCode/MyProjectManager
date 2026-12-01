@@ -58,6 +58,8 @@ export const deleteAiKeySchema = z.object({ provider: providerSchema });
 export const saveProfileSchema = z.object({
   role: z.enum(["resolver", "lead", "recommender", "summarizer", "repo"]),
   instructions: z.string().trim().min(1, "지시사항을 적어 주세요.").max(30_000, "지시사항이 너무 길어요."),
+  /** 없으면 현재 모델 유지. 목록·키 검사는 서버(updateAgentProfile)에서 한다. */
+  modelId: z.string().max(100).optional(),
 });
 
 export const upsertDocSchema = z.object({
