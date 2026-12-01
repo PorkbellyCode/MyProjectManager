@@ -8,6 +8,7 @@ import {
   invitation,
   jobs,
   member,
+  memberPermissions,
   organization,
   projects,
   requiredFields,
@@ -220,6 +221,11 @@ async function leaveProjectWork(tx: Tx, projectId: string, userId: string): Prom
   await tx.delete(groupMembers).where(and(eq(groupMembers.userId, userId), inArray(groupMembers.groupId, groupIds)));
 }
 
+/** 멤버를 내보낼 때 따로 받은 권한 행도 지운다(재초대 시 되살아나지 않게). */
+async function dropPermissions(tx: Tx, projectId: string, userId: string): Promise<void> {
+  await tx.delete(memberPermissions).where(and(eq(memberPermissions.projectId, projectId), eq(memberPermissions.userId, userId)));
+}
+
 export type ChangeRoleInput = { projectId: string; userId: string; role: MemberRole };
 
 /**
@@ -259,6 +265,7 @@ export async function removeMember(db: Db, input: { projectId: string; userId: s
     if (m.role === "lead" && leads <= 1) throw new ProjectRuleError("마지막 리드는 내보낼 수 없어요. 먼저 다른 리드를 지정해 주세요.");
     await releaseTicketsOf(tx, input.projectId, input.userId, "member_removed", "프로젝트에서 빠져 대상·담당에서 제외됐어요. 리드 큐로 옮겼어요.");
     await leaveProjectWork(tx, input.projectId, input.userId);
+    await dropPermissions(tx, input.projectId, input.userId);
     await tx.delete(member).where(eq(member.id, m.id));
   });
 }
