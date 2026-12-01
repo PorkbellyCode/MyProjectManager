@@ -304,7 +304,7 @@ export async function getTicketDetail(
       !canApply(shape, actor, { type: "close", reason: "wont_do" }) &&
       ["assigned", "in_progress", "on_hold"].includes(t.status) &&
       (t.assigneeId === input.userId || (t.status === "assigned" && t.targetUserId === input.userId)),
-    canSetUrgency: (m.role === "lead" || isAuthor) && t.status !== "closed" && t.status !== "withdrawn_ai_resolved",
+    canSetUrgency: (m.role === "lead" || isAuthor || (m.role !== "requester" && can({ role: m.role, permissions: actor.permissions ?? new Set() }, "tickets.triage"))) && t.status !== "closed" && t.status !== "withdrawn_ai_resolved",
     duplicateCandidate: duplicateCandidateId && duplicateCandidateId !== t.id ? (refs[duplicateCandidateId] ?? null) : null,
     aiRecommendation: findRecommendation(timeline, dir),
   };

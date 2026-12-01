@@ -95,8 +95,8 @@ describe("ticket service (PGlite)", () => {
 
   describe("getActorCtx", () => {
     test("역할과 소속 그룹 id", async () => {
-      expect(await ctx(w.dev1)).toEqual({ userId: w.dev1.id, role: "developer", groupIds: [w.g1.id] });
-      expect(await ctx(w.req)).toEqual({ userId: w.req.id, role: "requester", groupIds: [] });
+      expect(await ctx(w.dev1)).toEqual({ userId: w.dev1.id, role: "developer", groupIds: [w.g1.id], permissions: new Set() });
+      expect(await ctx(w.req)).toEqual({ userId: w.req.id, role: "requester", groupIds: [], permissions: new Set() });
       expect((await ctx(w.lead)).role).toBe("lead");
     });
     test("프로젝트 멤버가 아니면 거부", async () => {

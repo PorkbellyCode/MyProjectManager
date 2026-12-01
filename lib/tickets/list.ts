@@ -72,7 +72,7 @@ function viewWhere(view: TicketView, a: ActorCtx, hasStatusFilter: boolean): SQL
       if (a.groupIds.length === 0) return sql`false`;
       return and(eq(tickets.status, "queued"), inArray(tickets.targetGroupId, a.groupIds));
     case "lead":
-      if (a.role !== "lead") return sql`false`;
+      if (!viewsFor(a.role as MemberRole, a.permissions).includes("lead")) return sql`false`;
       return and(eq(tickets.status, "queued"), isNull(tickets.targetGroupId), isNull(tickets.targetUserId));
     case "confirm":
       return and(eq(tickets.status, "resolved"), a.role === "lead" ? undefined : eq(tickets.authorId, me));
@@ -93,7 +93,7 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
   if (!UUID_RE.test(input.projectId)) throw new ForbiddenError("이 프로젝트의 멤버가 아니에요.");
   const actor = await getActorCtx(db, input.projectId, input.userId);
   const role = actor.role as MemberRole;
-  const views = viewsFor(role);
+  const views = viewsFor(role, actor.permissions);
   const view = input.view && views.includes(input.view) ? input.view : defaultView(role);
   const urgency = [...(input.urgency ?? [])];
   const status = [...(input.status ?? [])];
