@@ -138,7 +138,7 @@ function announcement(d: TicketDetail): string {
   const t = d.ticket;
   const turn = d.openTurn ? TURN_ANNOUNCE[d.openTurn.kind] : undefined;
   const parts = [turn ?? `티켓 상태가 ${josa(STATUS_LABEL[t.status], "으로/로")} 바뀌었어요`];
-  if (d.summary) parts.push("정리본이 준비됐어요");
+  if (d.summary) parts.push("AI 검토 결과가 나왔어요");
   return parts.join(". ");
 }
 
@@ -192,15 +192,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
             <ConfirmCard projectId={d.project.id} ticketId={t.id} version={t.version} linkedRefs={d.linkedRefs} repoUrl={d.project.repoUrl} />
           )}
           {submitted && (d.summary || t.aiAvailable) && (
-            <SummaryPanel
-              projectId={d.project.id}
-              ticketId={t.id}
-              version={t.version}
-              summary={d.summary}
-              editable={d.summaryEditable}
-              provider={summaryProvider}
-              pending={waitingSummary}
-            />
+            <SummaryPanel summary={d.summary} provider={summaryProvider} pending={waitingSummary} />
           )}
         </div>
 

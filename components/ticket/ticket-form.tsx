@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
-import { Sparkle } from "@/components/review/ai-frame";
+import { AiIcon } from "@/components/review/ai-icon";
 import { createDraftAction } from "@/app/p/[projectId]/tickets/actions";
 import { ticketFormSchema, TITLE_MAX, type TicketFormValues } from "@/app/p/[projectId]/tickets/schemas";
 import { CATEGORIES, CATEGORY_LABEL, URGENCIES, URGENCY_LABEL, URGENCY_LEVEL } from "@/lib/tickets/labels";
@@ -198,7 +198,7 @@ export function TicketForm({
           {aiAvailable ? (
             <>
               <Button type="button" size="lg" className="h-11 rounded-[10px] text-[15px] font-semibold" disabled={busy} onClick={(e) => void send("review")(e)}>
-                {pending && intent === "review" ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkle />}
+                {pending && intent === "review" ? <Loader2 className="animate-spin" aria-hidden /> : <AiIcon />}
                 AI 검토 요청
               </Button>
               <Button type="button" variant="outline" className="h-10 rounded-[10px]" disabled={busy} onClick={(e) => void send("submit")(e)}>

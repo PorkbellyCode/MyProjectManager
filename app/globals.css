@@ -326,6 +326,6 @@
   animation: mpm-pulse 2.4s ease-in-out infinite;
 }
 .mpm-prose img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); }
-/* 정리본 안의 제목은 카드 제목보다 작게(섹션 15px). */
+/* AI 검토 결과 안의 제목은 카드 제목보다 작게(섹션 15px). */
 .mpm-summary h2 { font-size: 15px; font-weight: 600; margin-top: 1.1em; }
 .mpm-summary > h2:first-child { margin-top: 0; }

@@ -162,7 +162,7 @@ test("③ 검토 진행 중 그대로 제출 → 큐 대기, 늦게 끝난 검�
   await expect(page.getByRole("region", { name: "AI 검토 진행" })).toHaveCount(0);
 });
 
-test("④ 바로 제출 → 정리본에 '인터뷰 없이 제출됨'", async ({ page }) => {
+test("④ 바로 제출 → AI 검토 결과에 '인터뷰 없이 제출됨'", async ({ page }) => {
   await login(page);
   await openNewTicket(page);
   await fillTicket(page, { title: "알림 설정 화면의 안내 문구를 바꿔 주세요", body: "알림 끄기 설명이 길어서 한눈에 안 들어와요.", category: "개선사항" });
@@ -170,11 +170,11 @@ test("④ 바로 제출 → 정리본에 '인터뷰 없이 제출됨'", async ({
   await ticketIdFromUrl(page);
 
   await expect(ticketStatus(page)).toHaveText("큐 대기");
-  const summary = page.getByRole("region", { name: "정리본" });
+  const summary = page.getByRole("region", { name: "AI 검토 결과" });
   await expect(summary.getByText("인터뷰 없이 제출됨").first()).toBeVisible(AI_WAIT);
   await expect(page.getByRole("region", { name: "원문" })).toContainText("알림 끄기 설명이 길어서");
-  // 요청자는 큐 대기 동안 정리본을 고칠 수 있고, 회수할 수 있다.
-  await expect(summary.getByRole("button", { name: "정리본 고치기" })).toBeVisible();
+  // AI가 만든 결과는 사람이 고치지 않고, 요청자는 큐 대기 동안 회수할 수 있다.
+  await expect(summary.getByRole("button", { name: /고치기/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "회수" })).toBeVisible();
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(SCREENS, "task-14-detail.png"), fullPage: true });

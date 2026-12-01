@@ -121,8 +121,7 @@ export type TicketDetail = {
   /** 요청자 확인 대기 상태에서 지금 보여 줄 카드(가장 최근 턴). */
   openTurn: OpenTurn | null;
   summary: SummaryView | null;
-  summaryEditable: boolean;
-  /** 제출 직후 정리본을 기다리는 중(화면이 잠깐 새로 고친다). AI를 쓰는 티켓만, 제출 뒤 3분까지. */
+  /** 제출 직후 AI 검토 결과를 기다리는 중(화면이 잠깐 새로 고친다). AI를 쓰는 티켓만, 제출 뒤 3분까지. */
   summaryPending: boolean;
   timeline: TimelineItem[];
   /** 처리 완료 때 링크한 PR/커밋(가장 최근 resolve 이벤트). */
@@ -143,7 +142,6 @@ export type TicketDetail = {
   aiRecommendation: { target: Target; reason: string; provider: string | null } | null;
 };
 
-const SUBMITTED_EDITABLE = new Set(["queued", "assigned"]);
 const SUMMARY_WAIT_MS = 3 * 60_000;
 
 /**
@@ -264,7 +262,6 @@ export async function getTicketDetail(
           editedAt: summaryRow.editedAt,
         }
       : null,
-    summaryEditable: isAuthor && SUBMITTED_EDITABLE.has(t.status) && !!summaryRow,
     summaryPending: !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
     timeline,
     linkedRefs: ((resolveEvent?.to as { linkedRefs?: unknown } | null)?.linkedRefs as string[] | undefined)?.filter((r) => typeof r === "string") ?? [],

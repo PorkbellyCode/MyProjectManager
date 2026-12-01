@@ -20,7 +20,7 @@ export function providerPalette(provider: AiProvider): ProviderPalette {
   return { ...PALETTE[provider] };
 }
 
-/** AI 표시(✦)에 쓰는 전체 값: 라이트/다크의 tint, ring, 글자색(4절 표). */
+/** AI 표시(아이콘)에 쓰는 전체 값: 라이트/다크의 tint, ring, 글자색(4절 표). */
 export type ProviderAiTokens = {
   name: string;
   light: { tint: string; ring: string; text: string };

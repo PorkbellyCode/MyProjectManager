@@ -86,14 +86,14 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
   await ready.getByRole("button", { name: "제출", exact: true }).click();
   await expect(ticketStatus(req.page)).toHaveText("큐 대기");
 
-  // ai(박에이아이): 그룹 큐에서 가져가기 → 정리본의 긴급도 참고 → 댓글
+  // ai(박에이아이): 그룹 큐에서 가져가기 → AI 검토 결과의 긴급도 참고 → 댓글
   const ai = await as(browser, "ai");
   await ai.page.goto(`/p/${await sampleProjectId()}/tickets?view=group`);
   await ai.page.getByRole("table", { name: "티켓 목록" }).getByRole("link", { name: "요약 결과가 이상해요" }).click();
   await expect(ticketStatus(ai.page)).toHaveText("큐 대기");
   await panel(ai.page).getByRole("button", { name: "가져가기" }).click();
   await expect(ticketStatus(ai.page)).toHaveText("진행중");
-  await expect(ai.page.getByRole("region", { name: "정리본" }).getByText("비슷한 티켓은 주로 '보통'이었어요")).toBeVisible(AI_WAIT);
+  await expect(ai.page.getByRole("region", { name: "AI 검토 결과" }).getByText("비슷한 티켓은 주로 '보통'이었어요")).toBeVisible(AI_WAIT);
 
   const box = ai.page.getByRole("textbox", { name: "댓글" });
   await box.click();

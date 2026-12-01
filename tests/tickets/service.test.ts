@@ -232,6 +232,21 @@ describe("ticket service (PGlite)", () => {
       const ev = (await events(t2.id)).find((e) => e.type === "submit")!;
       expect(n.eventId).toBe(ev.id);
     });
+    test("검토 단계가 끝나면 알림 종류가 단계별로 갈리고, 이벤트에도 단계가 남는다", async () => {
+      const system: ActorCtx = { userId: null, role: "system", groupIds: [] };
+      const stages = ["dedup", "resolve", "interview", "recommend"] as const;
+      const kinds = ["stageReady.duplicate", "stageReady.resolve", "stageReady.interview", "stageReady.recommend"];
+      for (const [i, stage] of stages.entries()) {
+        const d = await createDraft(db, draftInput(w.project.id, w.req.id));
+        const r = await act(d, { type: "requestReview" }, w.req);
+        await db.update(tickets).set({ reviewStage: stage }).where(eq(tickets.id, r.id));
+        await performAction(db, { ticketId: r.id, expectedVersion: r.version, action: { type: "stageReady" }, actor: system });
+        const ns = await db.select().from(notifications).where(eq(notifications.ticketId, r.id));
+        expect(ns.map((n) => n.kind)).toEqual([kinds[i]]);
+        const ev = (await events(r.id)).find((e) => e.type === "stageReady")!;
+        expect(ev.to).toMatchObject({ status: "awaiting_requester", reviewStage: stage });
+      }
+    });
     test("사람 대상 → 그 사람, 리드 큐 → lead 전원", async () => {
       const t = await submitted(w.req, { kind: "user", userId: w.dev3.id });
       expect(await notifiedUsers(t.id)).toEqual([w.dev3.id]);

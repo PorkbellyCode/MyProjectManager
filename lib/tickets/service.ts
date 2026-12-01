@@ -156,7 +156,7 @@ export async function performAction(
         actorKind: actor.role === "system" ? "system" : "user",
         type: action.type,
         from: pick(cur, keys),
-        to: { ...pick(updated, keys), ...linkedRefsOf(action) },
+        to: { ...pick(updated, keys), ...linkedRefsOf(action), ...stageOf(action, updated) },
         reason: reasonOf(action),
       })
       .returning();
@@ -167,6 +167,11 @@ export async function performAction(
     await emitNotifications(tx, event, updated);
     return updated;
   });
+}
+
+/** 검토 단계가 끝난 이벤트(stageReady)에는 어느 단계였는지 남겨 활동 이력이 단계별 문구를 쓰게 한다. */
+function stageOf(action: TicketAction, updated: Ticket): { reviewStage?: string } {
+  return action.type === "stageReady" && updated.reviewStage ? { reviewStage: updated.reviewStage } : {};
 }
 
 /** 처리 완료에 링크한 PR/커밋(`pr:12`, `commit:abc1234`)은 이벤트에 남겨 요청자 화면이 보여 준다. */

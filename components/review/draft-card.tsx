@@ -6,7 +6,7 @@ import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import { requestReviewAction } from "@/app/p/[projectId]/tickets/actions";
 import type { Target } from "@/lib/tickets/targets";
 import { AiKeyNotice } from "@/components/ai/ai-key-notice";
-import { Sparkle } from "./ai-frame";
+import { AiIcon } from "./ai-icon";
 import { SubmitAsIsButton, type CardProps } from "./submit-as-is";
 
 /** 작성중(draft) 티켓: 검토를 요청하거나 바로 제출한다. */
@@ -26,7 +26,7 @@ export function DraftCard({ aiAvailable, isLead, target, ...card }: CardProps & 
             disabled={pending}
             onClick={() => execute(() => requestReviewAction(card.projectId, card.ticketId, { expectedVersion: card.version }))}
           >
-            {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkle />}
+            {pending ? <Loader2 className="animate-spin" aria-hidden /> : <AiIcon />}
             AI 검토 요청
           </Button>
         )}
