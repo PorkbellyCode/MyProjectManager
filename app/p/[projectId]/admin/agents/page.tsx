@@ -22,7 +22,7 @@ async function AgentsSectionBody({ params }: { params: PageProps<"/p/[projectId]
   const [agents, keys] = await Promise.all([getAdminAgents(db, projectId), listAiKeys(db, projectId)]);
   return (
     <section aria-labelledby="sec-agents">
-      <SectionHeader id="sec-agents" title="에이전트" description="에이전트마다 지시사항을 고치면 새 버전으로 저장되고, 이전 버전은 목록에 남아요." />
+      <SectionHeader id="sec-agents" title="에이전트" description="에이전트마다 지시사항과 모델을 고치면 새 버전으로 저장돼요." />
       <AgentsPanel projectId={projectId} agents={agents} keyedProviders={keys.map((k) => k.provider)} />
     </section>
   );

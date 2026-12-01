@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { formatStamp, formatTime } from "@/lib/datetime";
 import { josa } from "@/lib/ko";
@@ -14,6 +15,7 @@ import {
   URGENCY_LABEL,
   WITHDRAW_LABEL,
 } from "@/lib/tickets/labels";
+import { agentAnchorId, agentRoleName } from "@/lib/agents/role-labels";
 import { listStagger } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { aiScopeStyle, providerName } from "@/components/review/ai-frame";
@@ -38,7 +40,7 @@ type Ctx = {
 type Row = {
   key: string;
   at: Date;
-  who: string;
+  who: React.ReactNode;
   ai: boolean;
   system: boolean;
   provider?: string;
@@ -239,6 +241,23 @@ function EvidenceList({ items, ctx, weak }: { items: EvidenceItem[]; ctx: Ctx; w
   );
 }
 
+/** "Claude · 해소 검사". 리드에게만 에이전트 이름이 관리자 화면의 그 카드로 가는 링크다(관리자 화면은 리드만 들어간다). */
+function judgmentWho(provider: string | undefined, role: string, ctx: Ctx): React.ReactNode {
+  const agent = agentRoleName(role);
+  return (
+    <>
+      {providerName(provider) ?? "AI"} ·{" "}
+      {ctx.viewerRole === "lead" ? (
+        <Link href={`/p/${ctx.projectId}/admin/agents#${agentAnchorId(role)}`} className="underline underline-offset-2">
+          {agent}
+        </Link>
+      ) : (
+        agent
+      )}
+    </>
+  );
+}
+
 function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
   const d = item.data as {
     id: string;
@@ -260,7 +279,7 @@ function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
   return {
     key: d.id,
     at: item.at,
-    who: providerName(item.actor.provider) ?? "AI",
+    who: judgmentWho(item.actor.provider, d.role, ctx),
     ai: true,
     system: false,
     provider: item.actor.provider,

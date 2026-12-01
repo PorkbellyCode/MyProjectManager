@@ -48,19 +48,22 @@ test("① 리드가 새 프로젝트를 만들면 레포 개요로 가서 분석
   await expect(page.getByRole("button", { name: "다시 분석" })).toBeVisible();
 });
 
-test("② 리드가 지시사항을 고쳐 저장하면 버전 목록에 v2가 생긴다", async ({ page }) => {
+test("② 리드가 지시사항을 고쳐 저장하면 현재 v2가 되고 카드에 작성·수정 정보가 보인다", async ({ page }) => {
   await login(page, "lead");
   await page.goto(`/p/${newProjectId}/admin/agents`);
-  const versions = page.getByRole("list", { name: "해소 검사 버전 목록" });
-  await expect(versions.getByText("v1")).toBeVisible();
+  const card = page.getByRole("region", { name: "해소 검사 에이전트" });
+  await expect(card.getByText("현재 v1")).toBeVisible();
+  await expect(card.getByText(/작성 \d{4}\/\d{2}\/\d{2}/)).toBeVisible();
+  await expect(card.getByText(/수정자/)).toHaveCount(0);
+  await expect(page.getByText("버전 목록")).toHaveCount(0);
 
   const editor = page.getByRole("textbox", { name: "해소 검사 지시사항" });
   await editor.click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type(" 우리 팀 용어는 도메인 지식을 먼저 확인해요.");
-  await page.getByRole("button", { name: "저장 (새 버전)" }).first().click();
+  await page.getByRole("button", { name: "저장", exact: true }).first().click();
 
-  await expect(versions.getByText("v2")).toBeVisible();
+  await expect(card.getByText(/수정 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2} · 수정자/)).toBeVisible();
   await expect(page.getByText("현재 v2").first()).toBeVisible();
   await shot(page, "task-16-admin-agents.png");
 });
@@ -321,7 +324,7 @@ test("⑨ 해소 검사 모델을 Sonnet으로 바꿔 저장하면 새 버전이
   const card = page.getByRole("region", { name: "해소 검사 에이전트" });
   const trigger = card.getByRole("combobox", { name: "해소 검사 모델" });
   await expect(trigger).toContainText("Claude Haiku 5.5");
-  const save = card.getByRole("button", { name: "저장 (새 버전)" });
+  const save = card.getByRole("button", { name: "저장", exact: true });
   await expect(save).toBeDisabled();
 
   await trigger.click();
@@ -336,7 +339,6 @@ test("⑨ 해소 검사 모델을 Sonnet으로 바꿔 저장하면 새 버전이
 
   await expect(card.getByText("현재 v3")).toBeVisible();
   await expect(trigger).toContainText("Claude Sonnet 5.5");
-  await expect(card.getByRole("list", { name: "해소 검사 버전 목록" }).getByText("v3")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("region", { name: "해소 검사 에이전트" }).getByRole("combobox", { name: "해소 검사 모델" })).toContainText("Claude Sonnet 5.5");
   await expect(page.getByText("도구는 바꿀 수 없어요.")).toHaveCount(0);

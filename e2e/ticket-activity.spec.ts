@@ -59,6 +59,9 @@ test("AI 검토를 거친 티켓: 이력은 기본 접힘, 펼치면 묶음 요�
   expect((await withdraw.boundingBox())!.y).toBeLessThan((await fold.boundingBox())!.y);
   await fold.click();
   await expect(history.getByText(/판단을 마쳤어요/).first()).toBeVisible();
+  // 요청자에게도 에이전트 이름은 보이지만 링크는 아니다.
+  await expect(history.getByText(/Claude · 해소 검사/).first()).toBeVisible();
+  await expect(history.getByRole("link", { name: "해소 검사" })).toHaveCount(0);
 
   // 댓글 섹션: 아직 댓글이 없으면 안내 한 줄, 이력의 행동은 없다
   await expect(comments.getByText("아직 댓글이 없어요.")).toBeVisible();
