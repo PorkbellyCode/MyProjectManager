@@ -233,7 +233,7 @@ describe("ticket service (PGlite)", () => {
       expect(n.eventId).toBe(ev.id);
     });
     test("검토 단계가 끝나면 알림 종류가 단계별로 갈리고, 이벤트에도 단계가 남는다", async () => {
-      const system: ActorCtx = { userId: null, role: "system", groupIds: [] };
+      const system: ActorCtx = { userId: null, role: "system", groupIds: [], permissions: new Set() };
       const stages = ["dedup", "resolve", "interview", "recommend"] as const;
       const kinds = ["stageReady.duplicate", "stageReady.resolve", "stageReady.interview", "stageReady.recommend"];
       for (const [i, stage] of stages.entries()) {

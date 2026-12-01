@@ -7,7 +7,7 @@ import type { ReviewTurnKind, SummaryOrigin } from "@/lib/db/schema/review";
 import type { CloseReason } from "@/lib/db/schema/tickets";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
 import { getMembership } from "@/lib/access";
-import { can, getPermissions } from "@/lib/permissions";
+import { can, canTriage, getPermissions } from "@/lib/permissions";
 import { availableActions, applyAction, type ActionType, type ActorCtx } from "./state-machine";
 import { getActorCtx, type Ticket } from "./service";
 import type { Target } from "./targets";
@@ -304,7 +304,10 @@ export async function getTicketDetail(
       !canApply(shape, actor, { type: "close", reason: "wont_do" }) &&
       ["assigned", "in_progress", "on_hold"].includes(t.status) &&
       (t.assigneeId === input.userId || (t.status === "assigned" && t.targetUserId === input.userId)),
-    canSetUrgency: (m.role === "lead" || isAuthor || (m.role !== "requester" && can({ role: m.role, permissions: actor.permissions ?? new Set() }, "tickets.triage"))) && t.status !== "closed" && t.status !== "withdrawn_ai_resolved",
+    canSetUrgency:
+      (isAuthor || canTriage({ role: m.role, permissions: actor.permissions })) &&
+      t.status !== "closed" &&
+      t.status !== "withdrawn_ai_resolved",
     duplicateCandidate: duplicateCandidateId && duplicateCandidateId !== t.id ? (refs[duplicateCandidateId] ?? null) : null,
     aiRecommendation: findRecommendation(timeline, dir),
   };

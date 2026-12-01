@@ -46,6 +46,8 @@ export async function requirePermission(
   return { role: m.role, permissions };
 }
 
+export { canTriage } from "@/lib/triage";
+
 export type SetPermissionInput = {
   projectId: string;
   targetUserId: string;
@@ -63,6 +65,9 @@ export async function setPermission(db: Db, input: SetPermissionInput): Promise<
   const target = await getMembership(db, input.projectId, input.targetUserId);
   if (!target) throw new ProjectRuleError("이 프로젝트의 멤버가 아니에요.");
   if (target.role === "lead") throw new ProjectRuleError("리드는 이미 모든 권한이 있어요.");
+  if (input.on && input.permission === "tickets.triage" && target.role === "requester") {
+    throw new ProjectRuleError("요청자에게는 티켓 분류 권한을 줄 수 없어요.");
+  }
 
   await db.transaction(async (tx) => {
     const key = and(

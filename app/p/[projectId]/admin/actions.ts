@@ -125,7 +125,7 @@ export async function changeMemberRoleAction(projectId: string, input: unknown):
   return run(projectId, ADMIN_ACTION_NEED.changeMemberRole, async (lead) => {
     const d = parse(changeRoleSchema, input);
     if (d.userId === lead.userId) throw new InputError("내 역할은 다른 리드가 바꿀 수 있어요.");
-    await changeMemberRole(db, { projectId, userId: d.userId, role: d.role });
+    await changeMemberRole(db, { projectId, userId: d.userId, role: d.role, actorId: lead.userId });
   });
 }
 

@@ -9,6 +9,7 @@ import {
   jobs,
   member,
   memberPermissions,
+  memberPermissionEvents,
   organization,
   projects,
   requiredFields,
@@ -234,7 +235,7 @@ async function dropPermissions(tx: Tx, projectId: string, userId: string): Promi
   await tx.delete(memberPermissions).where(and(eq(memberPermissions.projectId, projectId), eq(memberPermissions.userId, userId)));
 }
 
-export type ChangeRoleInput = { projectId: string; userId: string; role: MemberRole };
+export type ChangeRoleInput = { projectId: string; userId: string; role: MemberRole; /** 바꾼 사람(권한 회수 기록용). */ actorId?: string };
 
 /**
  * 역할을 바꾼다. 마지막 lead는 강등할 수 없다.
@@ -256,6 +257,26 @@ export async function changeMemberRole(db: Db, input: ChangeRoleInput): Promise<
     if (input.role === "requester") {
       await releaseTicketsOf(tx, input.projectId, input.userId, "member_role_changed", "요청자로 바뀌어 대상·담당에서 빠졌어요. 리드 큐로 옮겼어요.");
       await leaveProjectWork(tx, input.projectId, input.userId);
+      // 요청자는 티켓 분류 권한을 가질 수 없다(나중에 승급해도 되살아나지 않게). 다른 권한은 그대로.
+      const dropped = await tx
+        .delete(memberPermissions)
+        .where(
+          and(
+            eq(memberPermissions.projectId, input.projectId),
+            eq(memberPermissions.userId, input.userId),
+            eq(memberPermissions.permission, "tickets.triage"),
+          ),
+        )
+        .returning({ p: memberPermissions.permission });
+      if (dropped.length > 0) {
+        await tx.insert(memberPermissionEvents).values({
+          projectId: input.projectId,
+          userId: input.userId,
+          permission: "tickets.triage",
+          action: "revoke",
+          actorId: input.actorId ?? null,
+        });
+      }
     }
   });
 }

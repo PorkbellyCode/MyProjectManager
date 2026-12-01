@@ -41,7 +41,7 @@ import type { Target } from "@/lib/tickets/targets";
 import { URGENCY_LABEL } from "@/lib/tickets/labels";
 
 export const FAILED_MESSAGE = "AI 검토에 실패했어요. 그대로 제출할 수 있어요.";
-const SYSTEM: ActorCtx = { userId: null, role: "system", groupIds: [] };
+const SYSTEM: ActorCtx = { userId: null, role: "system", groupIds: [], permissions: new Set() };
 
 export class AiUnavailableError extends Error {
   constructor(message = "이 프로젝트는 AI 검토를 쓸 수 없어요. 바로 제출돼요.") {

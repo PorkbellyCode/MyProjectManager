@@ -1,5 +1,6 @@
 import type { MemberRole } from "@/lib/auth-roles";
 import type { CloseReason, TicketStatus, WithdrawKind } from "@/lib/db/schema/tickets";
+import { canTriage as hasTriage } from "@/lib/triage";
 import type { Permission } from "@/lib/permissions";
 import type { Target } from "./targets";
 
@@ -39,8 +40,8 @@ export type ActorCtx = {
   role: MemberRole | "system";
   /** 행위자가 속한 이 프로젝트의 그룹 id들 */
   groupIds: string[];
-  /** 리드와 별개로 받은 권한. 없으면(시스템·AI 행위자, 기존 호출부) 빈 집합으로 본다. */
-  permissions?: ReadonlySet<Permission>;
+  /** 리드와 별개로 받은 권한. 시스템·AI 행위자는 빈 집합. */
+  permissions: ReadonlySet<Permission>;
 };
 
 /**
@@ -103,8 +104,7 @@ export function placeByTarget(target: Target): TicketPatch {
 const isStaff = (a: ActorCtx) => a.role === "lead" || a.role === "developer";
 const isLead = (a: ActorCtx) => a.role === "lead" && a.userId !== null;
 /** 티켓 분류 권한: 리드 큐 대상 지정, "안 하기로 함" 종결. 리드이거나 tickets.triage를 받은 개발자. */
-const canTriage = (a: ActorCtx) =>
-  isLead(a) || (a.role === "developer" && a.userId !== null && (a.permissions?.has("tickets.triage") ?? false));
+const canTriage = (a: ActorCtx) => a.userId !== null && hasTriage(a);
 const isSystem = (a: ActorCtx) => a.role === "system";
 const isAuthor = (t: TicketShape, a: ActorCtx) => a.userId !== null && a.userId === t.authorId;
 /** 지정된 대상 사람(assigned 상태에서만 의미가 있다). */

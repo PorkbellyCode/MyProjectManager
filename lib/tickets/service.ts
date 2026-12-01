@@ -4,7 +4,7 @@ import { getMembership, ForbiddenError } from "@/lib/access";
 import { groupMembers, groups, ticketEvents, ticketSubscriptions, tickets } from "@/lib/db/schema";
 import type { Category, Urgency } from "@/lib/db/schema";
 import { getAiReadiness } from "@/lib/ai/readiness";
-import { can, getPermissions } from "@/lib/permissions";
+import { canTriage, getPermissions } from "@/lib/permissions";
 import { emitNotifications } from "@/lib/notifications/emit";
 import { applyAction, TransitionError, type ActorCtx, type TicketAction } from "./state-machine";
 import { validateTarget, type Target } from "./targets";
@@ -227,11 +227,11 @@ export async function setUrgency(db: Db, input: { ticketId: string; to: Urgency;
     if (!cur) throw new TicketNotFoundError();
     const m = await getMembership(tx, cur.projectId, input.actorId);
     if (!m) throw new ForbiddenError("이 프로젝트의 멤버가 아니에요.");
-    // R11: 티켓 작성자(종결 전이면 언제든)와 프로젝트 lead만. 담당 개발자도 작성자가 아니면 바꿀 수 없다.
-    // tickets.triage를 받은 개발자도 바꿀 수 있다(서버가 매번 DB에서 다시 읽는다).
-    if (!(m.role === "lead" || cur.authorId === input.actorId)) {
-      const perms = await getPermissions(tx, cur.projectId, input.actorId);
-      if (!can({ role: m.role, permissions: perms }, "tickets.triage") || m.role === "requester") throw new ForbiddenError();
+    // R11: 티켓 작성자(종결 전이면 언제든), 프로젝트 lead, tickets.triage를 받은 개발자(매번 DB에서 다시 읽는다).
+    // 담당 개발자도 위에 해당하지 않으면 바꿀 수 없다.
+    if (cur.authorId !== input.actorId) {
+      const permissions = await getPermissions(tx, cur.projectId, input.actorId);
+      if (!canTriage({ role: m.role, permissions })) throw new ForbiddenError();
     }
     if (cur.status === "closed" || cur.status === "withdrawn_ai_resolved") {
       throw new ForbiddenError("끝난 티켓의 긴급도는 바꿀 수 없어요.");

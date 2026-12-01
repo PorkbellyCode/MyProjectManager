@@ -31,10 +31,11 @@ const dev = (userId: string, groupIds: string[] = []): ActorCtx => ({
   userId,
   role: "developer",
   groupIds,
+  permissions: new Set(),
 });
-const lead = (userId = "l1"): ActorCtx => ({ userId, role: "lead", groupIds: [] });
-const author = (): ActorCtx => ({ userId: "a1", role: "requester", groupIds: [] });
-const system = (): ActorCtx => ({ userId: null, role: "system", groupIds: [] });
+const lead = (userId = "l1"): ActorCtx => ({ userId, role: "lead", groupIds: [], permissions: new Set() });
+const author = (): ActorCtx => ({ userId: "a1", role: "requester", groupIds: [], permissions: new Set() });
+const system = (): ActorCtx => ({ userId: null, role: "system", groupIds: [], permissions: new Set() });
 
 const grp = (groupId: string): Target => ({ kind: "group", groupId });
 const usr = (userId: string): Target => ({ kind: "user", userId });
