@@ -14,7 +14,7 @@ import type { Target } from "./targets";
 import { getTimeline, type TimelineItem } from "./timeline";
 import { canSeeTicket, isSubmittedStatus } from "./visibility";
 import { isEditableStatus } from "./edit";
-import { canRereviewStatus, hasActiveSummarizeJob, summarizerReady } from "@/lib/review/rereview";
+import { canRereviewStatus, hasActiveSummarizeJob, lastSummarizeFailure, summarizerReady } from "@/lib/review/rereview";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: string) => UUID_RE.test(s);
@@ -134,6 +134,8 @@ export type TicketDetail = {
   summaryPending: boolean;
   /** AI 검토 결과를 (다시) 만드는 작업이 대기·실행 중이다. */
   rereviewPending: boolean;
+  /** 마지막 AI 검토 결과 만들기가 (재시도까지) 실패로 끝났다. 진행 중이면 null. */
+  summaryFailure: { at: Date; message: string } | null;
   /**
    * 원문을 고칠 수 있는 정도. author: 제목·본문·카테고리·대상·긴급도, lead: 대상 제외, null: 못 고침(큐 대기·배정됨이 아니거나 권한 없음).
    */
@@ -242,6 +244,8 @@ export async function getTicketDetail(
     if (r) refs[r.id] = r;
   }
 
+  const summaryFailure =
+    rereviewPending || !isSubmittedStatus(t.status) ? null : await lastSummarizeFailure(db, t.id, summaryRow?.createdAt ?? null);
   const feedback: SummaryFeedback = summaryRow ? await getSummaryFeedback(db, t.id, input.userId) : { judgmentId: null, up: 0, down: 0, mine: null };
   const summaryData = summaryRow?.data as { fillRate?: number } | undefined;
   const isAuthor = t.authorId === input.userId;
@@ -289,6 +293,7 @@ export async function getTicketDetail(
     feedback,
     summaryPending: !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
     rereviewPending: rereviewPending && isSubmittedStatus(t.status),
+    summaryFailure,
     canEdit: isEditableStatus(t.status) ? (isAuthor ? "author" : m.role === "lead" ? "lead" : null) : null,
     canRereview: (isAuthor || m.role === "lead") && canRereviewStatus(t.status),
     summarizerReady: hasSummarizer,

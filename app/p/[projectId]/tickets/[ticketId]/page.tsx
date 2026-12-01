@@ -205,6 +205,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
               originalEditedAt={t.editedAt}
               canRereview={rereviewable}
               rereviewPending={d.rereviewPending}
+              failure={d.summaryFailure}
             />
           )}
         </div>

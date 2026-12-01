@@ -11,7 +11,7 @@ import { deleteAiKey } from "@/lib/ai/keys";
 import type { Target } from "@/lib/tickets/targets";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import { AiUnavailableError } from "@/lib/review/pipeline";
-import { requestRereview } from "@/lib/review/rereview";
+import { lastSummarizeFailure, requestRereview } from "@/lib/review/rereview";
 import { summarizeTicket } from "@/lib/review/summary";
 import { handlers } from "@/lib/jobs/handlers";
 import { runPending } from "@/lib/jobs/queue";
@@ -181,5 +181,22 @@ describe("AI 다시 검토 (PGlite)", () => {
     expect((await summaryOf(t.id)).markdown).toContain("새 요약이에요.");
     expect(calls).toHaveLength(1);
     expect(handlers["ticket.summarize"]).toBeTypeOf("function");
+  });
+  test("마지막 만들기가 실패면 실패 시각·고정 문구, 이후 성공하면 null", async () => {
+    const t = await submitted();
+    await summarizeTicket(db, t.id, { runRoleAgent: runner() });
+    const ok = await summaryOf(t.id);
+    expect(await lastSummarizeFailure(db, t.id, ok.createdAt)).toBeNull();
+
+    const boom = (async () => {
+      throw new Error("provider said sk-ant-SECRET");
+    }) as unknown as Run;
+    await expect(summarizeTicket(db, t.id, { runRoleAgent: boom }, { force: true })).rejects.toThrow();
+    const f = await lastSummarizeFailure(db, t.id, (await summaryOf(t.id)).createdAt);
+    expect(f?.message).toBe("AI 처리 중 문제가 생겼어요.");
+    expect(f?.message).not.toContain("SECRET");
+
+    await summarizeTicket(db, t.id, { runRoleAgent: runner() }, { force: true });
+    expect(await lastSummarizeFailure(db, t.id, (await summaryOf(t.id)).createdAt)).toBeNull();
   });
 });

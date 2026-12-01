@@ -142,6 +142,8 @@ export async function seedTicket(input: {
   recommend?: { target: Exclude<Target, null>; reason: string };
   /** 정리본을 만든 summarizer 판단 기록도 남긴다(AI 검토 결과 평가 대상이 된다). */
   judged?: boolean;
+  /** 정리본 뒤에 summarizer 실패 판단을 남긴다(다시 검토 실패 안내 시험용). */
+  failedAfter?: boolean;
 }): Promise<{ id: string; number: number; title: string }> {
   const seed = readSeed();
   const pool = new Pool({ connectionString: E2E_DATABASE_URL, max: 2 });
@@ -182,6 +184,22 @@ export async function seedTicket(input: {
         evidence: [],
         steps: [],
         status: "ok",
+      });
+    }
+    if (input.failedAfter) {
+      const profile = await getActiveProfile(db, seed.demoProject.id, "summarizer");
+      await db.insert(aiJudgments).values({
+        ticketId: d.id,
+        projectId: seed.demoProject.id,
+        role: "summarizer",
+        profileVersionId: profile.versionId,
+        input: {},
+        output: {},
+        evidence: [],
+        steps: [],
+        status: "failed",
+        error: "AI 응답 시간이 초과됐어요.",
+        createdAt: new Date(Date.now() + 1000),
       });
     }
     if (input.recommend) {

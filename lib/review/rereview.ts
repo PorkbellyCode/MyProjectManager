@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { ForbiddenError, getMembership } from "@/lib/access";
-import { jobs, ticketEvents, tickets } from "@/lib/db/schema";
+import { aiJudgments, jobs, ticketEvents, tickets } from "@/lib/db/schema";
 import { listAiKeys } from "@/lib/ai/keys";
 import { getActiveProfile, MissingProfileError } from "@/lib/agents/profiles";
 import { enqueue } from "@/lib/jobs/queue";
@@ -64,4 +64,25 @@ export async function hasActiveSummarizeJob(db: Db, ticketId: string): Promise<b
     .where(and(eq(jobs.kind, "ticket.summarize"), inArray(jobs.status, ["pending", "running"]), sql`${jobs.payload}->>'ticketId' = ${ticketId}`))
     .limit(1);
   return !!row;
+}
+
+/**
+ * 마지막 AI 검토 결과 만들기가 실패로 끝났으면 그 시각과 고정 문구를, 아니면 null.
+ * 기준: summarizer의 가장 최근 판단이 failed이고 지금 결과(있다면)보다 나중. 재시도 중(작업 대기·실행)일 때는 부르는 쪽이 무시한다.
+ * 문구는 classifyAiError가 저장한 고정 문구라 키 조각이 없다.
+ */
+export async function lastSummarizeFailure(
+  db: Db,
+  ticketId: string,
+  summaryCreatedAt: Date | null,
+): Promise<{ at: Date; message: string } | null> {
+  const [last] = await db
+    .select({ status: aiJudgments.status, error: aiJudgments.error, createdAt: aiJudgments.createdAt })
+    .from(aiJudgments)
+    .where(and(eq(aiJudgments.ticketId, ticketId), eq(aiJudgments.role, "summarizer")))
+    .orderBy(desc(aiJudgments.createdAt))
+    .limit(1);
+  if (!last || last.status !== "failed") return null;
+  if (summaryCreatedAt && last.createdAt.getTime() <= summaryCreatedAt.getTime()) return null;
+  return { at: last.createdAt, message: last.error ?? "AI 처리 중 문제가 생겼어요." };
 }

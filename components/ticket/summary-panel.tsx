@@ -1,6 +1,7 @@
 import { AiIcon } from "@/components/review/ai-icon";
 import { aiScopeStyle, providerName } from "@/components/review/ai-frame";
 import type { SummaryView } from "@/lib/tickets/detail";
+import { formatStamp } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import type { SummaryFeedback } from "@/lib/feedback/service";
 import { MarkdownView } from "./markdown";
@@ -26,6 +27,7 @@ export function SummaryPanel({
   originalEditedAt,
   canRereview = false,
   rereviewPending = false,
+  failure = null,
 }: {
   summary: SummaryView | null;
   provider: string | null;
@@ -39,6 +41,8 @@ export function SummaryPanel({
   canRereview?: boolean;
   /** 결과를 (다시) 만드는 작업이 돌고 있다. */
   rereviewPending?: boolean;
+  /** 마지막 (다시) 만들기가 실패로 끝났다. */
+  failure?: { at: Date; message: string } | null;
 }) {
   const stale = !!summary && !!originalEditedAt && originalEditedAt.getTime() > summary.createdAt.getTime();
   const edited = !!summary?.editedAt;
@@ -76,11 +80,21 @@ export function SummaryPanel({
           </div>
         )}
       </div>
+      {failure && (
+        <p role="alert" className="-mt-2 text-[13px] text-destructive">
+          {summary ? "AI 다시 검토에 실패했어요" : "AI 검토 결과를 만들지 못했어요"} ({formatStamp(failure.at)}): {failure.message}
+          {summary ? " 아래는 이전 결과예요." : ""} 잠시 뒤에 다시 시도해 주세요.
+        </p>
+      )}
       {stale && <p className="-mt-2 text-[13px] text-faint">원문이 이 결과 이후에 수정됐어요.</p>}
 
       {!summary ? (
         <p className="text-[15px] leading-[1.75] text-muted-text" role="status">
-          {generating || rereviewPending ? "AI 검토 결과를 만들고 있어요. 잠시만 기다려 주세요." : "AI 검토 결과가 없어요."}
+          {generating || rereviewPending
+            ? "AI 검토 결과를 만들고 있어요. 잠시만 기다려 주세요."
+            : failure
+              ? "보여줄 AI 검토 결과가 없어요."
+              : "AI 검토 결과가 없어요."}
         </p>
       ) : (
         <MarkdownView source={summary.generatedFrom === "original_only" ? withoutOriginOnlyNote(summary.markdown) : summary.markdown} className="mpm-summary" />
