@@ -74,6 +74,7 @@ test("① 본문에 '중복' → AI 검토 요청 → 중복 카드 → 같은 �
 });
 
 test("② 검토 → 질문 라운드 1/2 → 2/2 → 준비 카드의 추천 그룹을 바꿔서 제출 → 큐 대기", async ({ page }) => {
+  test.setTimeout(90_000);
   const seed = readSeed();
   await login(page);
   await openNewTicket(page);

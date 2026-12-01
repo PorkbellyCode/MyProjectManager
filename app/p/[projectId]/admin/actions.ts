@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { groups, repoSnapshots } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { ForbiddenError, getMembership, requireMember } from "@/lib/access";
-import { getActiveProfile, saveProfileVersion } from "@/lib/agents/profiles";
+import { AgentProfileRuleError, updateAgentProfile } from "@/lib/agents/update-profile";
 import { updateOverviewTags } from "@/lib/agents/repo-analyst";
 import { deleteGroup, setGroupMembers, updateGroup, upsertGroup } from "@/lib/groups/service";
 import { InvalidTargetError } from "@/lib/tickets/targets";
@@ -60,7 +60,7 @@ class InputError extends Error {}
 function fail(err: unknown): ActionResult & { ok: false } {
   if (err instanceof ForbiddenError) return { ok: false, code: "forbidden", error: err.message };
   if (err instanceof NotMember) return { ok: false, code: "not_found", error: "프로젝트를 찾을 수 없어요." };
-  if (err instanceof ProjectRuleError || err instanceof AiKeyRuleError || err instanceof InvalidTargetError || err instanceof InputError) {
+  if (err instanceof ProjectRuleError || err instanceof AiKeyRuleError || err instanceof AgentProfileRuleError || err instanceof InvalidTargetError || err instanceof InputError) {
     return { ok: false, code: "invalid", error: err.message };
   }
   if ((err as { code?: string; cause?: { code?: string } })?.code === "23505") {
@@ -221,20 +221,11 @@ export async function deleteDomainDocAction(projectId: string, input: unknown): 
   });
 }
 
-/** 지시사항만 새 버전으로 저장한다. 모델·도구·단계 수는 1차에서 읽기 전용이라 현재 값을 그대로 잇는다. */
+/** 지시사항·모델을 새 버전 1개로 저장한다. 도구·단계 수는 현재 값을 잇고, 바뀐 게 없으면 버전을 만들지 않는다. */
 export async function saveAgentProfileAction(projectId: string, input: unknown): Promise<ActionResult> {
   return run(projectId, async (lead) => {
     const d = parse(saveProfileSchema, input);
-    const cur = await getActiveProfile(db, projectId, d.role);
-    await saveProfileVersion(db, {
-      projectId,
-      role: d.role,
-      instructions: d.instructions,
-      toolNames: cur.toolNames,
-      modelId: cur.modelId,
-      maxSteps: cur.maxSteps,
-      editorId: lead.userId,
-    });
+    await updateAgentProfile(db, { projectId, role: d.role, instructions: d.instructions, modelId: d.modelId, editorId: lead.userId });
   });
 }
 
