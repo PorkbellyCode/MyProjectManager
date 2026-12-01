@@ -83,4 +83,10 @@ describe("GET /api/notifications", () => {
     const res = await GET();
     expect(await res.json()).toEqual({ items: [], unreadTotal: 0 });
   });
+  test("지금 멤버가 아닌 프로젝트의 알림은 목록과 개수에서 빠진다", async () => {
+    await notify(other.id, "commented", new Date(Date.UTC(2026, 10, 2)));
+    holder.userId = other.id; // other는 이 프로젝트 멤버가 아니다(제외된 경우와 같다)
+    const res = await GET();
+    expect(await res.json()).toEqual({ items: [], unreadTotal: 0 });
+  });
 });

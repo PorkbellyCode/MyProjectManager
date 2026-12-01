@@ -1,12 +1,19 @@
 import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { notifications, projects, ticketEvents, tickets, user } from "@/lib/db/schema";
+import { member, notifications, projects, ticketEvents, tickets, user } from "@/lib/db/schema";
+
+/** 지금도 그 프로젝트의 멤버인 경우만. 프로젝트에서 제외되면 그 프로젝트의 알림은 보이지도 세지도 않는다. */
+const stillMember = (userId: string) =>
+  and(eq(member.organizationId, projects.organizationId), eq(member.userId, userId));
 
 /** 읽지 않은 알림 수. 상단 바 배지가 30초마다 가져간다. */
 export async function countUnread(db: Db, userId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(notifications)
+    .innerJoin(tickets, eq(tickets.id, notifications.ticketId))
+    .innerJoin(projects, eq(projects.id, tickets.projectId))
+    .innerJoin(member, stillMember(userId))
     .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
   return row?.n ?? 0;
 }
@@ -23,7 +30,7 @@ export type NotificationView = {
 
 export const NOTIFICATION_LIMIT = 50;
 
-/** 내 알림 최근 50건(새것부터). 다른 사람의 알림은 볼 수 없다(userId로만 거른다). */
+/** 내 알림 최근 50건(새것부터). 다른 사람의 알림은 볼 수 없고(userId로 거름), 지금 멤버가 아닌 프로젝트의 알림도 뺀다. */
 export async function listNotifications(db: Db, userId: string, limit = NOTIFICATION_LIMIT): Promise<NotificationView[]> {
   const rows = await db
     .select({
@@ -42,6 +49,7 @@ export async function listNotifications(db: Db, userId: string, limit = NOTIFICA
     .from(notifications)
     .innerJoin(tickets, eq(tickets.id, notifications.ticketId))
     .innerJoin(projects, eq(projects.id, tickets.projectId))
+    .innerJoin(member, stillMember(userId))
     .innerJoin(ticketEvents, eq(ticketEvents.id, notifications.eventId))
     .leftJoin(user, eq(user.id, ticketEvents.actorId))
     .where(eq(notifications.userId, userId))
