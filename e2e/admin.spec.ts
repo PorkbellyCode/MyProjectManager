@@ -339,7 +339,8 @@ test("⑨ 해소 검사 모델을 Sonnet으로 바꿔 저장하면 새 버전이
   await expect(card.getByRole("list", { name: "해소 검사 버전 목록" }).getByText("v3")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("region", { name: "해소 검사 에이전트" }).getByRole("combobox", { name: "해소 검사 모델" })).toContainText("Claude Sonnet 5.5");
-  await expect(page.getByText("도구는 바꿀 수 없어요.").first()).toBeVisible();
+  await expect(page.getByText("도구는 바꿀 수 없어요.")).toHaveCount(0);
+  await expect(page.getByText("최대 단계")).toHaveCount(0);
   // 도구는 사람이 읽는 이름의 칩이고, 눌러서(키보드 포함) 설명과 원래 이름을 본다.
   const chip = page.getByRole("region", { name: "해소 검사 에이전트" }).getByRole("button", { name: "비슷한 티켓 찾기" });
   await chip.focus();
