@@ -20,7 +20,7 @@ import { AiIcon } from "@/components/review/ai-icon";
 import { EvidenceLink, type EvidenceItem } from "@/components/review/evidence";
 import { TicketChip } from "./ticket-chip";
 import { StatusBadge, TagBadge } from "./status-badge";
-import { MarkdownView } from "./markdown";
+import { CommentItem } from "./comment-item";
 import { AiReviewFold, HistorySection } from "./timeline-fold";
 
 type Ctx = {
@@ -456,31 +456,34 @@ export function ActivityHistory({ items, ...ctx }: Ctx & { items: TimelineItem[]
   );
 }
 
-/** 댓글 목록(오래된 것부터). 작성자 + 시각(오른쪽, 흐림) + 본문 말풍선. 댓글이 없으면 한 줄 안내. */
-export function CommentList({ items }: { items: TimelineItem[] }) {
+/** 댓글 목록(오래된 것부터). 작성자 + 시각(오른쪽, 흐림) + 본문 말풍선. 내 댓글은 수정·삭제, 리드는 삭제. 삭제된 댓글은 흐린 한 줄. */
+export function CommentList({
+  items,
+  projectId,
+  ticketId,
+  viewerId,
+  viewerRole,
+}: {
+  items: TimelineItem[];
+  projectId: string;
+  ticketId: string;
+  viewerId: string;
+  viewerRole: MemberRole;
+}) {
   if (items.length === 0) return <p className="text-sm text-faint">아직 댓글이 없어요.</p>;
   return (
     <ul className="flex flex-col gap-4">
       {items.map((it) => {
-        const d = it.data as { id: string; body: string };
+        const d = it.data as { id: string; authorId: string; body: string; editedAt: Date | null; deletedAt: Date | null };
         return (
-          <li key={d.id} className="flex gap-3.5">
-            {/* 활동 이력과 같은 동그란 이름 첫 글자 */}
-            <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sunken text-xs font-semibold text-text">
-              {(it.actor.name ?? "?").slice(0, 1)}
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <div className="flex items-center gap-x-2 text-sm">
-                <span className="font-semibold text-text">{it.actor.name ?? "알 수 없음"}</span>
-                <time dateTime={it.at.toISOString()} className={TIME}>
-                  {formatStamp(it.at)}
-                </time>
-              </div>
-              <div className="rounded-[10px] bg-sunken px-3.5 py-3 text-sm leading-[1.7]">
-                <MarkdownView source={d.body} className="text-sm" />
-              </div>
-            </div>
-          </li>
+          <CommentItem
+            key={d.id}
+            projectId={projectId}
+            ticketId={ticketId}
+            viewerId={viewerId}
+            viewerRole={viewerRole}
+            comment={{ id: d.id, authorId: d.authorId, authorName: it.actor.name ?? null, at: it.at, body: d.body, editedAt: d.editedAt, deletedAt: d.deletedAt }}
+          />
         );
       })}
     </ul>

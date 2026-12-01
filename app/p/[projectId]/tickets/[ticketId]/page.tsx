@@ -214,9 +214,9 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
 
         <section aria-label="댓글" className="rise flex flex-col gap-4 rounded-[14px] border border-line bg-surface p-6" style={fadeUpDelay(4)}>
           <h2 className="text-[15px] font-semibold">
-            댓글 <span className="font-normal text-muted-text">({comments.length})</span>
+            댓글 <span className="font-normal text-muted-text">({comments.filter((c) => !c.data.deletedAt).length})</span>
           </h2>
-          <CommentList items={comments} />
+          <CommentList items={comments} projectId={d.project.id} ticketId={t.id} viewerId={d.viewer.userId} viewerRole={d.viewer.role} />
           <CommentBox projectId={d.project.id} ticketId={t.id} />
         </section>
       </article>

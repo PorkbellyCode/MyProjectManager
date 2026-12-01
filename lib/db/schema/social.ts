@@ -49,6 +49,11 @@ export const comments = pgTable(
       .references(() => user.id),
     body: text("body").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
+    /** 작성자가 본문을 고친 시각. 고친 적 없으면 null. */
+    editedAt: timestamp("edited_at"),
+    /** 소프트 삭제 시각. 삭제하면 본문은 비운다(원문은 남기지 않는다). */
+    deletedAt: timestamp("deleted_at"),
+    deletedBy: text("deleted_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [index("comments_ticket_idx").on(t.ticketId, t.createdAt)],
 );

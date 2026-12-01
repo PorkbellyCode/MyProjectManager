@@ -119,7 +119,7 @@ export async function getTimeline(db: Db, ticketId: string): Promise<TimelineIte
         at: c.createdAt,
         kind: "comment",
         actor: { kind: "user", name },
-        data: { id: c.id, authorId: c.authorId, body: c.body },
+        data: { id: c.id, authorId: c.authorId, body: c.deletedAt ? "" : c.body, editedAt: c.editedAt, deletedAt: c.deletedAt },
       }),
     ),
   ];
