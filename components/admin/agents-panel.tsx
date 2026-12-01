@@ -80,7 +80,8 @@ function AgentCard({ projectId, agent, keyed, keyedProviders }: { projectId: str
         </div>
         <span className="font-mono text-sm text-muted-text">현재 v{agent.active.version}</span>
       </div>
-      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+      {/* 속성 줄 높이를 모두 같게(드롭다운 높이 기준 40px) */}
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr] [&>dt]:flex [&>dt]:min-h-10 [&>dt]:items-center [&>dd]:flex [&>dd]:min-h-10 [&>dd]:items-center">
         <dt className="text-muted-text">모델</dt>
         <dd className="flex flex-wrap items-center gap-2">
           <ModelSelect label={`${label.name} 모델`} value={modelId} onChange={setModelId} keyedProviders={keyedProviders} disabled={pending} />
@@ -113,10 +114,7 @@ function AgentCard({ projectId, agent, keyed, keyedProviders }: { projectId: str
             </ul>
           )}
         </dd>
-        <dt className="text-muted-text">최대 단계</dt>
-        <dd className="font-mono">{agent.active.maxSteps}</dd>
       </dl>
-      <p className="text-xs text-faint">도구는 바꿀 수 없어요.</p>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">지시사항</span>
         <MarkdownEditor value={text} onChange={setText} projectId={projectId} label={`${label.name} 지시사항`} minHeight={200} />
