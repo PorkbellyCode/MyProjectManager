@@ -62,11 +62,6 @@ export const answerQuestionsSchema = z.object({
 
 export const submitSchema = z.object({ expectedVersion: version, target: targetSchema });
 
-export const editSummarySchema = z.object({
-  expectedVersion: version,
-  markdown: z.string().trim().min(1, "정리본 내용을 입력해 주세요.").max(50_000),
-});
-
 export const reopenSchema = z.object({
   expectedVersion: version,
   reason: z.string().trim().min(1, "아직인 이유를 적어 주세요.").max(2000),

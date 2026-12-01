@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useQueryStates } from "nuqs";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { ArrowDown, Inbox, Loader2, User, Users, X } from "lucide-react";
-import { aiScopeStyle, Sparkle } from "@/components/review/ai-frame";
+import { aiScopeStyle } from "@/components/review/ai-frame";
+import { AiIcon } from "@/components/review/ai-icon";
 import type { AiNoteView, TicketRow } from "@/lib/tickets/list";
 import { CATEGORY_LABEL, STATUS_LABEL, ticketRef, URGENCY_LABEL, URGENCY_LEVEL } from "@/lib/tickets/labels";
 import { FILTER_STATUSES, FILTER_URGENCIES, LIST_CAP, listParsers, VIEW_HINT, VIEW_LABEL, type TicketView } from "@/lib/tickets/views";
@@ -71,7 +72,7 @@ function AiNoteChip({ note, provider }: { note: AiNoteView; provider: string }) 
       className="ai-scope inline-flex max-w-full items-center gap-1 rounded-full border border-ai-ring bg-ai-tint px-2 py-0.5 text-xs font-medium text-ai-text"
       style={aiScopeStyle(provider)}
     >
-      <Sparkle className="size-3" />
+      <AiIcon className="size-3" />
       <span className="truncate">{text}</span>
     </span>
   );

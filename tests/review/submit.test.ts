@@ -9,7 +9,6 @@ import {
   aiJudgments,
   groups,
   jobs,
-  notifications,
   ticketEvents,
   ticketReviewTurns,
   ticketSummaries,
@@ -18,11 +17,10 @@ import {
 import { APICallError } from "ai";
 import { deleteAiKey } from "@/lib/ai/keys";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
-import { ForbiddenError } from "@/lib/access";
-import { createDraft, getActorCtx, performAction, TicketNotFoundError } from "@/lib/tickets/service";
+import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import { answerQuestions, requestReview, runReviewStage, submitTicket, type ReviewDeps } from "@/lib/review/pipeline";
-import { editSummary, summarizeTicket, SummaryNotEditableError } from "@/lib/review/summary";
+import { summarizeTicket } from "@/lib/review/summary";
 import { runSilentReview } from "@/lib/review/silent";
 import { handlers } from "@/lib/jobs/handlers";
 
@@ -323,7 +321,7 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(j.error).toBe("AI 제공자가 키를 거절했어요. 키를 확인해 주세요.");
   });
 
-  test("정리 실패는 판단 failed를 남기고 던진다(작업 재시도), 요청자가 고친 정리본은 다시 쓰지 않는다", async () => {
+  test("정리 실패는 판단 failed를 남기고 던진다(작업 재시도), 예전에 요청자가 고친 결과는 다시 쓰지 않는다", async () => {
     const d = await draft();
     const t = await submit(d, { kind: "user", userId: w.dev.id });
     await expect(summarizeTicket(db, d.id, deps(new Error("boom")))).rejects.toThrow("boom");
@@ -331,64 +329,11 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(await summaryOf(d.id)).toBeUndefined();
 
     await summarizeTicket(db, d.id, deps(SUMMARY));
-    await editSummary(db, { ticketId: d.id, actor: await ctxOf(w.req.id), markdown: "내가 고친 정리본" });
+    // 고치기 기능은 없어졌지만 예전에 고쳐진 행은 그대로 둔다.
+    await db.update(ticketSummaries).set({ markdown: "내가 고친 정리본", editedBy: w.req.id, editedAt: new Date() }).where(eq(ticketSummaries.ticketId, d.id));
     await summarizeTicket(db, d.id, deps({ ...SUMMARY, summary: "다시 만든 정리본" }));
     expect((await summaryOf(d.id)).markdown).toBe("내가 고친 정리본");
     expect(t.status).toBe("assigned");
-  });
-
-  // ---------- 정리본 수정 ----------
-
-  async function withSummary(target: Parameters<typeof submitTicket>[1]["target"]) {
-    const d = await draft();
-    const t = await submit(d, target);
-    await summarizeTicket(db, d.id, deps(SUMMARY));
-    return t;
-  }
-
-  test("작성자는 수락 전(assigned)에 정리본을 고칠 수 있고, 이벤트와 담당자 알림이 남는다", async () => {
-    const t = await withSummary({ kind: "user", userId: w.dev.id });
-    await editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req.id), markdown: "고친 내용" });
-    const s = await summaryOf(t.id);
-    expect(s.markdown).toBe("고친 내용");
-    expect(s.editedBy).toBe(w.req.id);
-    expect(s.editedAt).toBeTruthy();
-    const [ev] = await events(t.id, "summary_edited");
-    expect(ev.actorId).toBe(w.req.id);
-    const ns = await db.select().from(notifications).where(and(eq(notifications.ticketId, t.id), eq(notifications.kind, "summary_edited")));
-    expect(ns.map((n) => n.userId)).toEqual([w.dev.id]);
-  });
-
-  test("대기열(queued)에서도 고칠 수 있다", async () => {
-    const t = await withSummary({ kind: "group", groupId: w.group.id });
-    await editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req.id), markdown: "그룹 큐에서 고침" });
-    expect((await summaryOf(t.id)).markdown).toBe("그룹 큐에서 고침");
-  });
-
-  test("담당자가 수락한 뒤 요청자 정리본 수정 → 거부", async () => {
-    const t = await withSummary({ kind: "user", userId: w.dev.id });
-    await performAction(db, { ticketId: t.id, expectedVersion: (await get(t.id)).version, action: { type: "accept" }, actor: await ctxOf(w.dev.id) });
-    await expect(editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req.id), markdown: "늦었어요" })).rejects.toBeInstanceOf(SummaryNotEditableError);
-    expect((await summaryOf(t.id)).markdown).not.toBe("늦었어요");
-    expect(await events(t.id, "summary_edited")).toHaveLength(0);
-  });
-
-  test("그룹 큐에서 가져간 뒤에도 거부", async () => {
-    const t = await withSummary({ kind: "group", groupId: w.group.id });
-    await db.insert((await import("@/lib/db/schema")).groupMembers).values({ groupId: w.group.id, userId: w.dev2.id });
-    await performAction(db, { ticketId: t.id, expectedVersion: (await get(t.id)).version, action: { type: "claim" }, actor: await ctxOf(w.dev2.id) });
-    await expect(editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req.id), markdown: "x" })).rejects.toBeInstanceOf(SummaryNotEditableError);
-  });
-
-  test("작성자가 아니면 거부(리드도), 빈 내용·정리본 없음도 거부", async () => {
-    const t = await withSummary(null);
-    await expect(editSummary(db, { ticketId: t.id, actor: await ctxOf(w.lead.id), markdown: "x" })).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req2.id), markdown: "x" })).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(editSummary(db, { ticketId: t.id, actor: await ctxOf(w.req.id), markdown: "   " })).rejects.toBeInstanceOf(SummaryNotEditableError);
-    const noSummary = await draft();
-    await submit(noSummary, null);
-    await expect(editSummary(db, { ticketId: noSummary.id, actor: await ctxOf(w.req.id), markdown: "x" })).rejects.toBeInstanceOf(SummaryNotEditableError);
-    await expect(editSummary(db, { ticketId: "00000000-0000-4000-8000-000000000000", actor: await ctxOf(w.req.id), markdown: "x" })).rejects.toBeInstanceOf(TicketNotFoundError);
   });
 
   // ---------- 바로 제출(조용한 검토) ----------

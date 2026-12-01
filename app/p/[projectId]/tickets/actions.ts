@@ -18,7 +18,6 @@ import {
   requestReview,
   submitTicket,
 } from "@/lib/review/pipeline";
-import { editSummary, SummaryNotEditableError } from "@/lib/review/summary";
 import { isUuid } from "@/lib/tickets/detail";
 import {
   ConflictError,
@@ -52,7 +51,6 @@ import {
   closeSchema,
   CONFLICT_MESSAGE,
   createTicketSchema,
-  editSummarySchema,
   reopenSchema,
   submitSchema,
   versionOnlySchema,
@@ -84,7 +82,6 @@ function fail(err: unknown): ActionResult & { ok: false } {
     err instanceof InvalidTargetError ||
     err instanceof InvalidDuplicateError ||
     err instanceof InvalidAnswerError ||
-    err instanceof SummaryNotEditableError ||
     err instanceof EmptyCommentError ||
     err instanceof AiUnavailableError ||
     err instanceof InvalidLinkedRefError ||
@@ -203,16 +200,6 @@ export async function submitAction(projectId: string, ticketId: string, input: u
   return run(projectId, ticketId, async (actor) => {
     const data = parse(submitSchema, input);
     await submitTicket(db, { ticketId, expectedVersion: data.expectedVersion, actor, target: data.target });
-  });
-}
-
-export async function editSummaryAction(projectId: string, ticketId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, ticketId, async (actor) => {
-    const data = parse(editSummarySchema, input);
-    // 정리본 수정은 티켓 version을 올리지 않는다. 화면이 본 뒤 상태가 바뀌었으면 낡은 화면으로 본다.
-    const [cur] = await db.select({ version: tickets.version }).from(tickets).where(eq(tickets.id, ticketId));
-    if (!cur || cur.version !== data.expectedVersion) throw new ConflictError();
-    await editSummary(db, { ticketId, actor, markdown: data.markdown });
   });
 }
 

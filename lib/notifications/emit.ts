@@ -61,7 +61,7 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "commented":
       // R1: 담당자 = assigneeId, 또는 assigned 상태의 targetUserId
       return [t.authorId, ...nz(t.assigneeId ?? (t.status === "assigned" ? t.targetUserId : null)), ...(await subscribers(tx, t.id))];
-    case "summary_edited":
+    case "summary_edited": // 더는 새로 만들지 않는다(과거 이벤트 호환).
       return nz(t.targetUserId ?? t.assigneeId);
     case "wont_do_proposed":
       return leads(tx, t.projectId);
@@ -71,6 +71,17 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
   }
 }
 
+/** 검토 단계가 끝났다는 알림은 단계별 종류로 세분한다(`stageReady.<단계>`). 단계를 모르면 그대로 `stageReady`. */
+const STAGE_KIND: Record<string, string> = {
+  dedup: "stageReady.duplicate",
+  resolve: "stageReady.resolve",
+  interview: "stageReady.interview",
+  recommend: "stageReady.recommend",
+};
+
+const kindFor = (event: NotifiableEvent, t: Ticket) =>
+  event.type === "stageReady" && t.reviewStage ? (STAGE_KIND[t.reviewStage] ?? event.type) : event.type;
+
 /**
  * 이벤트에 대한 알림을 만든다. 행위자 본인은 항상 제외하고 사용자별로 한 번만 보낸다.
  * `tx`는 이벤트를 쓴 같은 트랜잭션이어야 한다. 만든 알림의 받는 사람 id들을 돌려준다.
@@ -79,7 +90,7 @@ export async function emitNotifications(tx: Db, event: NotifiableEvent, ticket: 
   const ids = [...new Set(await recipientsFor(tx, event, ticket))].filter((id) => id !== event.actorId);
   if (ids.length === 0) return [];
   await tx.insert(notifications).values(
-    ids.map((userId) => ({ userId, ticketId: ticket.id, eventId: event.id, kind: event.type })),
+    ids.map((userId) => ({ userId, ticketId: ticket.id, eventId: event.id, kind: kindFor(event, ticket) })),
   );
   return ids;
 }

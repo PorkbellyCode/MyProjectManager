@@ -15,7 +15,8 @@ import {
 } from "@/lib/tickets/labels";
 import { listStagger } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { aiScopeStyle, providerName, Sparkle } from "@/components/review/ai-frame";
+import { aiScopeStyle, providerName } from "@/components/review/ai-frame";
+import { AiIcon } from "@/components/review/ai-icon";
 import { EvidenceLink, type EvidenceItem } from "@/components/review/evidence";
 import { TicketChip } from "./ticket-chip";
 import { StatusBadge, TagBadge } from "./status-badge";
@@ -57,8 +58,16 @@ const ROLE_NAME: Record<string, string> = {
   resolver: "검토",
   lead: "인터뷰",
   recommender: "대상 추천",
-  summarizer: "정리본",
+  summarizer: "AI 검토 결과",
   repo: "레포 분석",
+};
+
+/** 단계가 끝난 줄(stageReady 이벤트의 `to.reviewStage`). 단계를 모르는 과거 이벤트는 일반 문구를 쓴다. */
+const STAGE_READY_TEXT: Record<string, string> = {
+  dedup: "중복 후보를 확인해 주세요",
+  resolve: "AI 확인 결과가 나왔어요",
+  interview: "AI 질문이 준비됐어요",
+  recommend: "제출 준비가 됐어요",
 };
 
 function targetName(to: Record<string, unknown> | null | undefined, ctx: Ctx): string {
@@ -99,7 +108,7 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "requestReview":
       return row("AI 검토를 요청했어요");
     case "stageReady":
-      return row("AI 검토 결과가 준비됐어요");
+      return row(STAGE_READY_TEXT[to.reviewStage as string] ?? "AI 검토가 다음 단계로 넘어갔어요");
     case "stageFailed":
       return row("AI 검토가 실패했어요");
     case "continueReview":
@@ -148,7 +157,7 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "urgency_changed":
       return row(`긴급도를 ${URGENCY_LABEL[from.urgency as Urgency] ?? "?"} → ${josa(URGENCY_LABEL[to.urgency as Urgency] ?? "?", "으로/로")} 바꿨어요`);
     case "summary_edited":
-      return row("정리본을 고쳤어요");
+      return row("AI 검토 결과가 고쳐졌어요(이전 기능)");
     case "target_recommendation": {
       const rec = recTargetName((from as { target?: unknown }).target ?? null, ctx);
       const chosen = recTargetName((to as { target?: unknown }).target ?? null, ctx);
@@ -225,6 +234,7 @@ function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
     profileVersion: number | null;
   };
   const name = d.stage ? STAGE_NAME[d.stage] : (ROLE_NAME[d.role] ?? d.role);
+  const isResult = !d.stage && d.role === "summarizer";
   const label = `${name}${d.round ? ` 라운드 ${d.round}` : ""}`;
   const staff = ctx.viewerRole === "lead" || ctx.viewerRole === "developer";
   const tokens = d.inputTokens != null ? `토큰 ${tokensLabel(d.inputTokens)}+${tokensLabel(d.outputTokens ?? 0)}` : null;
@@ -235,7 +245,13 @@ function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
     ai: true,
     system: false,
     provider: item.actor.provider,
-    what: d.status === "failed" ? `${label} 판단에 실패했어요` : `${label} 판단을 마쳤어요`,
+    what: isResult
+      ? d.status === "failed"
+        ? "AI 검토 결과를 만들지 못했어요"
+        : "AI 검토 결과를 만들었어요"
+      : d.status === "failed"
+        ? `${label} 판단에 실패했어요`
+        : `${label} 판단을 마쳤어요`,
     meta: staff && (d.profileVersion || tokens) ? [d.profileVersion ? `지시사항 v${d.profileVersion}` : null, tokens].filter(Boolean).join(" · ") : undefined,
     note: staff && d.status === "failed" && d.error ? { label: "오류", text: d.error } : undefined,
     trace: staff && d.traceId && ctx.traceBase ? `${ctx.traceBase.replace(/\/$/, "")}/trace/${encodeURIComponent(d.traceId)}` : null,
@@ -345,7 +361,7 @@ function RowItem({ r, i }: { r: Row; i: number }) {
           r.ai ? "bg-ai-tint text-ai-text ring-1 ring-ai-ring" : r.system ? "bg-sunken text-faint" : "bg-sunken text-text",
         )}
       >
-        {r.ai ? <Sparkle className="size-3.5" /> : r.system ? <span className="size-1.5 rounded-full bg-faint" /> : r.initial}
+        {r.ai ? <AiIcon className="size-3.5" /> : r.system ? <span className="size-1.5 rounded-full bg-faint" /> : r.initial}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -396,7 +412,7 @@ function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number 
         head={
           <>
             <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ai-tint text-ai-text ring-1 ring-ai-ring">
-              <Sparkle className="size-3.5" />
+              <AiIcon className="size-3.5" />
             </div>
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <span className="font-semibold text-ai-text">
@@ -422,7 +438,7 @@ function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number 
 
 /**
  * 활동 이력 섹션(댓글은 뺀다), 최신순. 머리(제목 + 개수 + 펼치기/접기)만 보이고 목록은 기본 접힘이다.
- * 한 번의 AI 검토는 한 줄 요약으로 묶여 접혀 있다(펼치면 진행 순서). AI 항목은 원 안의 ✦ + 제공자 이름 + 연한 바탕(디자인 규칙 4),
+ * 한 번의 AI 검토는 한 줄 요약으로 묶여 접혀 있다(펼치면 진행 순서). AI 항목은 원 안의 AI 아이콘 + 제공자 이름 + 연한 바탕(디자인 규칙 4),
  * 사람은 이름 첫 글자. 이벤트에 딸린 사유·메모는 말풍선이 아니라 줄 아래 흐린 글씨로, 시각은 줄 끝에 따로 둔다.
  * 리드·개발자에게는 판단의 지시사항 버전·토큰과 (있으면) "실행 추적 보기"가 보인다.
  */

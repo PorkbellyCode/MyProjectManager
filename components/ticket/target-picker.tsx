@@ -4,7 +4,8 @@ import { useId, useState } from "react";
 import { Check, ChevronsUpDown, Inbox, User, Users } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { AiLabel, aiScopeStyle, Sparkle } from "@/components/review/ai-frame";
+import { AiLabel, aiScopeStyle } from "@/components/review/ai-frame";
+import { AiIcon } from "@/components/review/ai-icon";
 import type { TargetOptions } from "@/lib/tickets/detail";
 import type { Target } from "@/lib/tickets/targets";
 import { describeTarget } from "@/lib/tickets/target-label";
@@ -20,7 +21,7 @@ const ROLE_LABEL = { lead: "리드", developer: "개발자", requester: "요청�
 
 /**
  * 담당 대상 고르기. 사람(요청자 역할 제외)과 그룹을 한 목록에서 검색하고, "비워 두기(리드에게)"를 고를 수 있다.
- * 추천이 있으면 그 항목에 ✦ 표시를 하고, 아래에 이유 한 줄을 보인다. 키보드: 열고 화살표로 이동, Enter로 고른다.
+ * 추천이 있으면 그 항목에 AI 아이콘 표시를 하고, 아래에 이유 한 줄을 보인다. 키보드: 열고 화살표로 이동, Enter로 고른다.
  */
 export function TargetPicker({
   projectId,
@@ -74,7 +75,7 @@ export function TargetPicker({
         </span>
         {isRecommended(t) && (
           <span className="ai-scope inline-flex items-center gap-1 rounded-full bg-ai-tint px-2 py-0.5 text-xs font-medium text-ai-text" style={aiScopeStyle(recommended?.provider)}>
-            <Sparkle className="size-3" />
+            <AiIcon className="size-3" />
             추천
           </span>
         )}
@@ -105,7 +106,7 @@ export function TargetPicker({
             {current.kind === "group" && <span className="text-xs text-faint">그룹</span>}
             {isRecommended(value) && (
               <span className="ai-scope inline-flex items-center gap-1 rounded-full bg-ai-tint px-2 py-0.5 text-xs font-medium text-ai-text" style={aiScopeStyle(recommended?.provider)}>
-                <Sparkle className="size-3" />
+                <AiIcon className="size-3" />
                 추천
               </span>
             )}

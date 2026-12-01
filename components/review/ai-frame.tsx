@@ -1,10 +1,11 @@
 import { cn } from "@/lib/utils";
 import { providerAiTokens } from "@/lib/theme/accent";
 import type { AiProvider } from "@/lib/db/schema";
+import { AiIcon } from "./ai-icon";
 
 const PROVIDERS = new Set(["anthropic", "openai", "google"]);
 
-/** 제공자 이름. 모르는 제공자(또는 없음)면 null — 그때는 "✦ AI"만 보인다. */
+/** 제공자 이름. 모르는 제공자(또는 없음)면 null — 그때는 AI 아이콘과 "AI"만 보인다. */
 export function providerName(provider: string | null | undefined): string | null {
   return provider && PROVIDERS.has(provider) ? providerAiTokens(provider as AiProvider).name : null;
 }
@@ -26,21 +27,12 @@ export function aiScopeStyle(provider: string | null | undefined): React.CSSProp
   } as React.CSSProperties;
 }
 
-/** ✦ 반짝이 아이콘(디자인 시안의 도형). */
-export function Sparkle({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={cn("size-4 shrink-0", className)}>
-      <path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z" />
-    </svg>
-  );
-}
-
-/** "✦ Claude 검토" 같은 AI 이름표. */
+/** "Claude 검토" 같은 AI 이름표. */
 export function AiLabel({ provider, suffix, className }: { provider: string | null | undefined; suffix?: string; className?: string }) {
   const name = providerName(provider) ?? "AI";
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-sm font-semibold text-ai-text", className)}>
-      <Sparkle />
+      <AiIcon />
       {name}
       {suffix ? ` ${suffix}` : ""}
     </span>
@@ -48,7 +40,7 @@ export function AiLabel({ provider, suffix, className }: { provider: string | nu
 }
 
 /**
- * AI가 만든 카드의 틀: 연한 바탕 + 얇은 테두리 + ✦ 제공자 이름(진한 면·왼쪽 굵은 띠 없음).
+ * AI가 만든 카드의 틀: 연한 바탕 + 얇은 테두리 + AI 아이콘 + 제공자 이름(진한 면·왼쪽 굵은 띠 없음).
  * `label`은 화면 읽기용 영역 이름(예: "중복 확인 결과").
  */
 export function AiCard({

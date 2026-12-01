@@ -11,7 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Sparkle } from "@/components/review/ai-frame";
+import { AiIcon } from "@/components/review/ai-icon";
 import type { CloseReason } from "@/lib/db/schema/tickets";
 import { CLOSE_REASON_LABEL, ticketRef } from "@/lib/tickets/labels";
 import { closeAction } from "@/app/p/[projectId]/tickets/actions";
@@ -195,7 +195,7 @@ export function StaffCloseDialog({
               <Input id="close-dup-number" inputMode="numeric" placeholder="예: 3" className="w-32 font-mono" aria-invalid={!!errors.number} {...form.register("number")} />
               {duplicateCandidate && (
                 <p className="ai-scope flex flex-wrap items-center gap-1.5 text-[13px] text-muted-text">
-                  <Sparkle className="size-3.5 text-ai-text" />
+                  <AiIcon className="size-3.5 text-ai-text" />
                   AI가 찾은 후보로 채웠어요 · <span className="font-mono">{ticketRef(duplicateCandidate.number)}</span> {duplicateCandidate.title}
                 </p>
               )}
