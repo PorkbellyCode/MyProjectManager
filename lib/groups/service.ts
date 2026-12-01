@@ -38,6 +38,22 @@ export async function setGroupMembers(db: Db, groupId: string, userIds: string[]
 }
 
 /**
+ * 멤버 한 명을 그룹에 넣거나 뺀다(다른 그룹원은 건드리지 않는다). 넣을 때의 규칙은 setGroupMembers와 같다:
+ * 이 그룹 프로젝트의 lead/developer만, 요청자·비멤버는 거부. 이미 그 상태면 아무것도 하지 않는다.
+ */
+export async function setGroupMembership(db: Db, groupId: string, userId: string, on: boolean): Promise<void> {
+  const [g] = await db.select().from(groups).where(eq(groups.id, groupId));
+  if (!g) throw new InvalidTargetError("그룹을 찾을 수 없어요");
+  if (!on) {
+    await db.delete(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)));
+    return;
+  }
+  const m = await getMembership(db, g.projectId, userId);
+  if (!m || m.role === "requester") throw new InvalidTargetError();
+  await db.insert(groupMembers).values({ groupId, userId }).onConflictDoNothing();
+}
+
+/**
  * 그룹을 지운다. 이 그룹 큐에서 기다리는(queued) 티켓은 리드 큐로 옮기고 `group_deleted` 이벤트를 남긴다.
  * 이미 담당자가 있는 티켓은 그대로 두고(FK가 대상 칸만 비운다), 알림은 보내지 않는다.
  */

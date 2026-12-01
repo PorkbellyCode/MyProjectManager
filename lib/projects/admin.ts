@@ -102,7 +102,8 @@ export async function getAdminMembers(db: Db, projectId: string): Promise<AdminM
 }
 
 /** 대기 중이고 만료되지 않은 초대(최근 순). */
-export async function getAdminInvitations(db: Db, projectId: string): Promise<AdminInvitation[]> {
+/** 리드 역할 초대(링크가 곧 리드 권한)는 리드에게만 돌려준다. */
+export async function getAdminInvitations(db: Db, projectId: string, viewerRole: MemberRole): Promise<AdminInvitation[]> {
   const org = await orgOf(db, projectId);
   if (!org) return [];
   const rows = await db
@@ -111,7 +112,7 @@ export async function getAdminInvitations(db: Db, projectId: string): Promise<Ad
     .where(and(eq(invitation.organizationId, org), eq(invitation.status, "pending")))
     .orderBy(desc(invitation.createdAt));
   return rows.flatMap((i) =>
-    i.role && isMemberRole(i.role) && i.expiresAt.getTime() > Date.now() ? [{ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt }] : [],
+    i.role && isMemberRole(i.role) && (viewerRole === "lead" || i.role !== "lead") && i.expiresAt.getTime() > Date.now() ? [{ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt }] : [],
   );
 }
 
@@ -164,7 +165,7 @@ export async function getAdminData(db: Db, projectId: string): Promise<AdminData
   if (!project) return null;
   const [members, invitations, groupList, docs, agents] = await Promise.all([
     getAdminMembers(db, projectId),
-    getAdminInvitations(db, projectId),
+    getAdminInvitations(db, projectId, "lead"),
     getAdminGroups(db, projectId),
     getAdminDocs(db, projectId),
     getAdminAgents(db, projectId),

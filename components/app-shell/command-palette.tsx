@@ -12,7 +12,6 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { navItems } from "./nav";
-import type { MemberRole } from "@/lib/auth-roles";
 import { searchTicketsAction } from "@/app/p/[projectId]/tickets/actions";
 import type { TicketHit } from "@/lib/tickets/list";
 import { STATUS_LABEL, ticketRef } from "@/lib/tickets/labels";
@@ -34,7 +33,7 @@ export function CommandPalette({
   current,
   projects,
 }: {
-  current: { id: string; role: MemberRole } | null;
+  current: { id: string; showAdmin: boolean } | null;
   projects: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -86,7 +85,7 @@ export function CommandPalette({
   const { pages, switches } = useMemo(() => {
     const pages: Entry[] = [
       ...(current
-        ? navItems(current.id, current.role).map((n) => ({
+        ? navItems(current.id, current.showAdmin).map((n) => ({
             id: `page-${n.label}`,
             label: n.label,
             href: n.href,

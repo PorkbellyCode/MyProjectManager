@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { getAdminGroups, getAdminInvitations, getAdminMembers } from "@/lib/projects/admin";
-import { requireLeadPage } from "@/lib/projects/admin-page";
+import { requireAdminPage } from "@/lib/projects/admin-page";
+import { getProjectPermissions } from "@/lib/permissions";
 import { SectionSkeleton } from "../section-skeleton";
 import { SectionHeader } from "../section-header";
 import { MembersSection } from "@/components/admin/members-section";
@@ -23,13 +24,14 @@ const JUMPS = [
   { href: "#groups", label: "그룹" },
 ];
 
-/** 멤버·초대·그룹을 한 화면에. 그룹원 선택과 멤버 목록이 같은 데이터라 액션 뒤 refresh 한 번으로 둘 다 맞게 보인다. */
+/** 멤버·초대·그룹을 한 화면에. 멤버 표의 그룹 칸과 그룹 카드의 그룹원이 같은 데이터라 액션 뒤 refresh 한 번으로 둘 다 맞게 보인다. */
 async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/admin/members">["params"] }) {
-  const { projectId, userId } = await requireLeadPage(params);
-  const [members, invitations, groups] = await Promise.all([
+  const { projectId, userId, access } = await requireAdminPage(params, "members.manage");
+  const [members, invitations, groups, permissions] = await Promise.all([
     getAdminMembers(db, projectId),
-    getAdminInvitations(db, projectId),
+    getAdminInvitations(db, projectId, access.role),
     getAdminGroups(db, projectId),
+    getProjectPermissions(db, projectId),
   ]);
   return (
     <div className="flex flex-col gap-10">
@@ -43,7 +45,15 @@ async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/a
           ))}
         </nav>
       </div>
-      <MembersSection projectId={projectId} members={members} invitations={invitations} currentUserId={userId} />
+      <MembersSection
+        projectId={projectId}
+        members={members}
+        invitations={invitations}
+        groups={groups}
+        permissions={permissions}
+        currentUserId={userId}
+        isLead={access.isLead}
+      />
       <GroupsSection projectId={projectId} groups={groups} members={members} />
     </div>
   );

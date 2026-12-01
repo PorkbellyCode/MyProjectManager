@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { getAdminAccess } from "@/lib/projects/admin-access";
 import { listUserProjects } from "@/lib/projects/queries";
 import { getPreferences } from "@/lib/preferences/service";
 import { countUnread } from "@/lib/notifications/queries";
@@ -33,6 +34,9 @@ export async function AppShell({ projectId, children }: { projectId?: string; ch
     current = projects.find((p) => p.id === last) ?? projects[0];
   }
 
+  const adminAccess = current ? await getAdminAccess(db, current.id, user.id) : null;
+  const showAdmin = (adminAccess?.sections.length ?? 0) > 0;
+
   const provider = current?.defaultProvider ?? "anthropic";
   const projectAccent = pickAccent({ override: null, projectDefault: current?.accentDefault, provider });
   const accent = pickAccent({ override: prefs.accentOverride, projectDefault: current?.accentDefault, provider });
@@ -58,7 +62,7 @@ export async function AppShell({ projectId, children }: { projectId?: string; ch
       <TopBar
         user={{ name: user.name, email: user.email }}
         projects={projects.map((p) => ({ id: p.id, name: p.name }))}
-        current={current ? { id: current.id, name: current.name, role: current.role } : null}
+        current={current ? { id: current.id, name: current.name, role: current.role, showAdmin } : null}
         unread={unread}
         theme={prefs.theme}
         accentOverride={prefs.accentOverride}

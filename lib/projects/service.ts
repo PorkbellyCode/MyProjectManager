@@ -8,6 +8,8 @@ import {
   invitation,
   jobs,
   member,
+  memberPermissions,
+  memberPermissionEvents,
   organization,
   projects,
   requiredFields,
@@ -29,6 +31,7 @@ import { parseRepoUrl } from "@/lib/repo/sources/github";
 import { verifyRepoToken } from "@/lib/repo/verify-token";
 import { AI_PROVIDERS, normalizeHex } from "@/lib/theme/accent";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
+import { ForbiddenError } from "@/lib/access";
 
 export type Project = typeof projects.$inferSelect;
 
@@ -118,13 +121,15 @@ async function orgIdOf(db: Db, projectId: string): Promise<string> {
   return p.organizationId;
 }
 
-export type InviteInput = { projectId: string; email: string; role: MemberRole; inviterId: string };
+/** actorRole: 부르는 사람의 역할. 리드 역할 초대는 리드만 만들거나 덮어쓸 수 있다(링크가 곧 리드 권한이라서). */
+export type InviteInput = { projectId: string; email: string; role: MemberRole; inviterId: string; actorRole: MemberRole };
 
 /** 초대를 만든다. 링크는 `/invite/<id>`. 같은 이메일의 대기 중 초대는 역할·기한만 새로 하고 같은 링크를 쓴다. */
 export async function inviteMember(db: Db, input: InviteInput): Promise<{ invitationId: string; path: string }> {
   const email = input.email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ProjectRuleError("이메일 주소를 확인해 주세요.");
   if (!isMemberRole(input.role)) throw new ProjectRuleError("역할을 확인해 주세요.");
+  if (input.role === "lead" && input.actorRole !== "lead") throw new ForbiddenError("리드 초대는 리드만 할 수 있어요.");
   const organizationId = await orgIdOf(db, input.projectId);
 
   const [already] = await db
@@ -137,11 +142,12 @@ export async function inviteMember(db: Db, input: InviteInput): Promise<{ invita
 
   const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
   const [pending] = await db
-    .select({ id: invitation.id })
+    .select({ id: invitation.id, role: invitation.role })
     .from(invitation)
     .where(and(eq(invitation.organizationId, organizationId), sql`lower(${invitation.email}) = ${email}`, eq(invitation.status, "pending")))
     .limit(1);
   if (pending) {
+    if (pending.role === "lead" && input.actorRole !== "lead") throw new ForbiddenError("리드 초대는 리드만 할 수 있어요.");
     await db.update(invitation).set({ role: input.role, expiresAt, inviterId: input.inviterId }).where(eq(invitation.id, pending.id));
     return { invitationId: pending.id, path: `/invite/${pending.id}` };
   }
@@ -151,8 +157,12 @@ export async function inviteMember(db: Db, input: InviteInput): Promise<{ invita
 }
 
 /** 대기 중인 초대를 취소한다. 이 프로젝트의 초대가 아니면 아무것도 하지 않는다. */
-export async function cancelInvitation(db: Db, projectId: string, invitationId: string): Promise<void> {
+export async function cancelInvitation(db: Db, projectId: string, invitationId: string, actorRole: MemberRole): Promise<void> {
   const organizationId = await orgIdOf(db, projectId);
+  if (actorRole !== "lead") {
+    const [inv] = await db.select({ role: invitation.role }).from(invitation).where(and(eq(invitation.id, invitationId), eq(invitation.organizationId, organizationId)));
+    if (inv?.role === "lead") throw new ForbiddenError("리드 초대는 리드만 취소할 수 있어요.");
+  }
   await db
     .update(invitation)
     .set({ status: "canceled" })
@@ -220,7 +230,12 @@ async function leaveProjectWork(tx: Tx, projectId: string, userId: string): Prom
   await tx.delete(groupMembers).where(and(eq(groupMembers.userId, userId), inArray(groupMembers.groupId, groupIds)));
 }
 
-export type ChangeRoleInput = { projectId: string; userId: string; role: MemberRole };
+/** 멤버를 내보낼 때 따로 받은 권한 행도 지운다(재초대 시 되살아나지 않게). */
+async function dropPermissions(tx: Tx, projectId: string, userId: string): Promise<void> {
+  await tx.delete(memberPermissions).where(and(eq(memberPermissions.projectId, projectId), eq(memberPermissions.userId, userId)));
+}
+
+export type ChangeRoleInput = { projectId: string; userId: string; role: MemberRole; /** 바꾼 사람(권한 회수 기록용). */ actorId?: string };
 
 /**
  * 역할을 바꾼다. 마지막 lead는 강등할 수 없다.
@@ -242,6 +257,26 @@ export async function changeMemberRole(db: Db, input: ChangeRoleInput): Promise<
     if (input.role === "requester") {
       await releaseTicketsOf(tx, input.projectId, input.userId, "member_role_changed", "요청자로 바뀌어 대상·담당에서 빠졌어요. 리드 큐로 옮겼어요.");
       await leaveProjectWork(tx, input.projectId, input.userId);
+      // 요청자는 티켓 분류 권한을 가질 수 없다(나중에 승급해도 되살아나지 않게). 다른 권한은 그대로.
+      const dropped = await tx
+        .delete(memberPermissions)
+        .where(
+          and(
+            eq(memberPermissions.projectId, input.projectId),
+            eq(memberPermissions.userId, input.userId),
+            eq(memberPermissions.permission, "tickets.triage"),
+          ),
+        )
+        .returning({ p: memberPermissions.permission });
+      if (dropped.length > 0) {
+        await tx.insert(memberPermissionEvents).values({
+          projectId: input.projectId,
+          userId: input.userId,
+          permission: "tickets.triage",
+          action: "revoke",
+          actorId: input.actorId ?? null,
+        });
+      }
     }
   });
 }
@@ -259,6 +294,7 @@ export async function removeMember(db: Db, input: { projectId: string; userId: s
     if (m.role === "lead" && leads <= 1) throw new ProjectRuleError("마지막 리드는 내보낼 수 없어요. 먼저 다른 리드를 지정해 주세요.");
     await releaseTicketsOf(tx, input.projectId, input.userId, "member_removed", "프로젝트에서 빠져 대상·담당에서 제외됐어요. 리드 큐로 옮겼어요.");
     await leaveProjectWork(tx, input.projectId, input.userId);
+    await dropPermissions(tx, input.projectId, input.userId);
     await tx.delete(member).where(eq(member.id, m.id));
   });
 }

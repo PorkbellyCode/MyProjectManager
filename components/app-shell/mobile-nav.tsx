@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Bell, Check, FolderGit2, Menu, Plus, Settings, Ticket, X } from "lucide-react";
-import type { MemberRole } from "@/lib/auth-roles";
 import { cn } from "@/lib/utils";
 import { navItems } from "./nav";
 
@@ -27,14 +26,14 @@ export function MobileNav({
   projects,
   extra,
 }: {
-  current: { id: string; name: string; role: MemberRole } | null;
+  current: { id: string; name: string; showAdmin: boolean } | null;
   projects: { id: string; name: string }[];
   extra?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const close = () => setOpen(false);
-  const items = current ? navItems(current.id, current.role) : [];
+  const items = current ? navItems(current.id, current.showAdmin) : [];
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>

@@ -32,7 +32,7 @@ function PendingMark() {
  * 관리자 섹션 메뉴. 넓은 화면은 왼쪽 세로 메뉴, 좁은 화면은 가로로 밀어 보는 메뉴.
  * 섹션은 각자 하위 경로라서 그 섹션 데이터만 불러오고, 그동안 loading.tsx 자리표시와 메뉴 옆 표시가 보인다.
  */
-export function AdminMenu() {
+export function AdminMenu({ allowed }: { allowed: readonly AdminSection[] }) {
   const { projectId } = useParams<{ projectId: string }>();
   const pathname = usePathname();
   const base = `/p/${projectId}/admin`;
@@ -48,7 +48,7 @@ export function AdminMenu() {
   return (
     <nav aria-label="관리자 메뉴" className="-mx-6 min-w-0 sm:-mx-12 lg:sticky lg:top-[calc(var(--header-h)+24px)] lg:mx-0 lg:self-start">
       <ul ref={listRef} className="relative flex snap-x scroll-px-6 max-lg:[mask-image:linear-gradient(to_right,transparent,#000_20px,#000_calc(100%-28px),transparent)] gap-1 overflow-x-auto px-6 pb-1 [scrollbar-width:none] sm:px-12 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
-        {ADMIN_SECTIONS.map((s) => {
+        {ADMIN_SECTIONS.filter((s) => allowed.includes(s.key)).map((s) => {
           const href = `${base}/${s.key}`;
           const active = pathname === href || pathname.startsWith(`${href}/`);
           const Icon = s.icon;

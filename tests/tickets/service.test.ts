@@ -95,8 +95,8 @@ describe("ticket service (PGlite)", () => {
 
   describe("getActorCtx", () => {
     test("역할과 소속 그룹 id", async () => {
-      expect(await ctx(w.dev1)).toEqual({ userId: w.dev1.id, role: "developer", groupIds: [w.g1.id] });
-      expect(await ctx(w.req)).toEqual({ userId: w.req.id, role: "requester", groupIds: [] });
+      expect(await ctx(w.dev1)).toEqual({ userId: w.dev1.id, role: "developer", groupIds: [w.g1.id], permissions: new Set() });
+      expect(await ctx(w.req)).toEqual({ userId: w.req.id, role: "requester", groupIds: [], permissions: new Set() });
       expect((await ctx(w.lead)).role).toBe("lead");
     });
     test("프로젝트 멤버가 아니면 거부", async () => {
@@ -233,7 +233,7 @@ describe("ticket service (PGlite)", () => {
       expect(n.eventId).toBe(ev.id);
     });
     test("검토 단계가 끝나면 알림 종류가 단계별로 갈리고, 이벤트에도 단계가 남는다", async () => {
-      const system: ActorCtx = { userId: null, role: "system", groupIds: [] };
+      const system: ActorCtx = { userId: null, role: "system", groupIds: [], permissions: new Set() };
       const stages = ["dedup", "resolve", "interview", "recommend"] as const;
       const kinds = ["stageReady.duplicate", "stageReady.resolve", "stageReady.interview", "stageReady.recommend"];
       for (const [i, stage] of stages.entries()) {

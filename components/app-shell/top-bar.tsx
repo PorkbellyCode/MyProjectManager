@@ -24,7 +24,7 @@ import { ProfileMenu, useSavePreferences, type ProjectAccent } from "./profile-m
 type Props = {
   user: { name: string; email: string };
   projects: { id: string; name: string }[];
-  current: { id: string; name: string; role: MemberRole } | null;
+  current: { id: string; name: string; role: MemberRole; showAdmin: boolean } | null;
   unread: number;
   theme: ThemePreference;
   accentOverride: string | null;
@@ -126,7 +126,7 @@ export function TopBar({ user, projects, current, unread, theme, accentOverride,
 
         {current && (
           <div className="hidden md:flex">
-            <Nav projectId={current.id} role={current.role} />
+            <Nav projectId={current.id} showAdmin={current.showAdmin} />
           </div>
         )}
         </div>
@@ -158,7 +158,7 @@ export function TopBar({ user, projects, current, unread, theme, accentOverride,
           <ProfileMenu user={user} theme={theme} accentOverride={accentOverride} projectAccent={projectAccent} />
         </div>
       </div>
-      <CommandPalette current={current ? { id: current.id, role: current.role } : null} projects={projects} />
+      <CommandPalette current={current ? { id: current.id, showAdmin: current.showAdmin } : null} projects={projects} />
     </header>
   );
 }

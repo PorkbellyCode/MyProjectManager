@@ -1,5 +1,6 @@
-import { index, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
+import { projects } from "./projects";
 import { ticketEvents, tickets } from "./tickets";
 
 export const ticketSubscriptions = pgTable(
@@ -69,3 +70,39 @@ export const userPreferences = pgTable("user_preferences", {
   accentOverride: text("accent_override"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+/** 리드가 멤버에게 따로 켜 준 권한. 리드는 행 없이 모든 권한을 가진 것으로 본다. */
+export const memberPermissions = pgTable(
+  "member_permissions",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    grantedBy: text("granted_by").references(() => user.id, { onDelete: "set null" }),
+    grantedAt: timestamp("granted_at").defaultNow().notNull(),
+  },
+  (t) => [unique("member_permissions_unique").on(t.projectId, t.userId, t.permission)],
+);
+
+/** 권한 부여·회수 기록(누가·언제·무엇). 멤버가 제외돼도 남는다. */
+export const memberPermissionEvents = pgTable(
+  "member_permission_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    action: text("action").$type<"grant" | "revoke">().notNull(),
+    actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+    at: timestamp("at").defaultNow().notNull(),
+  },
+  (t) => [index("member_permission_events_project_idx").on(t.projectId, t.at)],
+);

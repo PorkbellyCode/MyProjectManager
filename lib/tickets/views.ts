@@ -1,5 +1,7 @@
 import { createLoader, parseAsArrayOf, parseAsStringLiteral } from "nuqs/server";
 import type { MemberRole } from "@/lib/auth-roles";
+import { canTriage } from "@/lib/triage";
+import type { Permission } from "@/lib/permissions";
 import type { TicketStatus, Urgency } from "@/lib/db/schema/tickets";
 
 /**
@@ -29,9 +31,14 @@ export const VIEW_HINT: Record<TicketView, string> = {
 };
 
 /** 역할별로 보이는 탭(순서 = 화면 순서). */
-export function viewsFor(role: MemberRole): TicketView[] {
+export function viewsFor(role: MemberRole, permissions: ReadonlySet<Permission> = new Set()): TicketView[] {
   if (role === "lead") return ["mine", "group", "lead", "confirm", "all", "requested"];
-  if (role === "developer") return ["mine", "group", "confirm", "all", "requested"];
+  // tickets.triage를 받은 개발자는 리드 큐 탭을 본다(알림은 그대로 리드에게만).
+  if (role === "developer") {
+    return canTriage({ role, permissions })
+      ? ["mine", "group", "lead", "confirm", "all", "requested"]
+      : ["mine", "group", "confirm", "all", "requested"];
+  }
   return ["requested", "confirm", "all"];
 }
 
