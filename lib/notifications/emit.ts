@@ -59,6 +59,9 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "transfer":
     case "ticket_edited": // 수정 후의 대상(사람 → 그 사람, 그룹 → 그룹원, 리드 큐 → 리드들)
       return placementRecipients(tx, t);
+    case "urgency_changed":
+      // 맡은 사람이 있으면 그 사람, 아직이면 지금 배치(사람·그룹원·리드). 요청자 본인이 바꾼 경우는 행위자라 빠진다.
+      return [t.authorId, ...(t.assigneeId ? [t.assigneeId] : await placementRecipients(tx, t))];
     case "resolve":
       return [t.authorId, ...(await subscribers(tx, t.id))];
     case "reopen":
@@ -73,7 +76,7 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "wont_do_proposed":
       return leads(tx, t.projectId);
     default:
-      // created, urgency_changed, group_deleted, requestReview, withdraw, … → 알림 없음
+      // created, group_deleted, requestReview, withdraw, … → 알림 없음
       return [];
   }
 }

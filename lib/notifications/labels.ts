@@ -18,7 +18,8 @@ export const NOTIFICATION_LABEL: Record<string, string> = {
   close: "종결됐어요",
   commented: "새 댓글이 있어요",
   summary_edited: "AI 검토 결과가 고쳐졌어요(이전 기능)",
-  ticket_edited: "요청 내용이 수정됐어요",
+  ticket_edited: "티켓이 수정됐어요",
+  urgency_changed: "티켓이 수정됐어요",
   wont_do_proposed: "안 하기로 함 제안이 왔어요",
 };
 

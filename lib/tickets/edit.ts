@@ -129,7 +129,8 @@ export async function editTicket(
           to: { urgency: patch.urgency },
         })
         .returning();
-      await emitNotifications(tx, event, updated);
+      // 알림은 수정 한 번에 하나: 내용도 바뀌었으면 위의 수정 알림 하나로 갈음한다(형준 결정: 알림을 늘리지 않는다).
+      if (!contentChanged) await emitNotifications(tx, event, updated);
     }
     return updated;
   });
