@@ -37,7 +37,7 @@ async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/a
     <div className="flex flex-col gap-10">
       <div>
         <SectionHeader id="sec-members-groups" title="멤버와 그룹" description="누가 이 프로젝트에 있고, 어떤 그룹으로 일을 나누는지 정해요." />
-        <nav aria-label="이 화면 안 이동" className="-mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <nav aria-label="이 화면 안 이동" className="-mt-3 flex lg:hidden flex-wrap gap-x-4 gap-y-1 text-sm">
           {JUMPS.map((j) => (
             <a key={j.href} href={j.href} className="text-muted-text underline-offset-2 hover:text-text hover:underline">
               {j.label}

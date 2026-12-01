@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { Bot, BookOpenText, Loader2, Settings2, Users } from "lucide-react";
@@ -25,6 +25,59 @@ function PendingMark() {
       />
       {pending && <span className="sr-only">불러오는 중</span>}
     </>
+  );
+}
+
+const MEMBER_JUMPS = [
+  { id: "members", label: "멤버" },
+  { id: "invites", label: "초대" },
+  { id: "groups", label: "그룹" },
+] as const;
+
+/**
+ * "멤버와 그룹" 화면의 하위 항목(넓은 화면 전용). 누르면 그 섹션으로 스크롤하고,
+ * 스크롤 위치에 따라 지금 보이는 섹션을 강조한다.
+ */
+function MemberSubNav() {
+  const [current, setCurrent] = useState<string>(MEMBER_JUMPS[0].id);
+  useEffect(() => {
+    const els = MEMBER_JUMPS.map((j) => document.getElementById(j.id)).filter((el): el is HTMLElement => el !== null);
+    const visible = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) visible.set(e.target.id, e.isIntersecting);
+        // 맨 아래까지 내려 마지막 섹션이 위로 못 올라오면 마지막 섹션을 강조한다.
+        const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+        const shown = els.filter((el) => visible.get(el.id));
+        const pick = atBottom ? shown.at(-1) : shown[0];
+        if (pick) setCurrent(pick.id);
+      },
+      { rootMargin: "-96px 0px -55% 0px" },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+  return (
+    <ul aria-label="멤버와 그룹 하위 항목" className="mt-1 mb-1 ml-[1.375rem] hidden flex-col gap-0.5 border-l border-line pl-2 lg:flex">
+      {MEMBER_JUMPS.map((j) => {
+        const on = current === j.id;
+        return (
+          <li key={j.id}>
+            <a
+              href={`#${j.id}`}
+              aria-current={on ? "location" : undefined}
+              onClick={() => setCurrent(j.id)}
+              className={cn(
+                "flex min-h-8 items-center rounded-md px-2.5 text-sm transition-colors duration-[120ms]",
+                on ? "font-semibold text-text" : "text-muted-text hover:bg-sunken hover:text-text",
+              )}
+            >
+              {j.label}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -68,6 +121,7 @@ export function AdminMenu({ allowed }: { allowed: readonly AdminSection[] }) {
                 {s.label}
                 <PendingMark />
               </Link>
+              {s.key === "members" && active && <MemberSubNav />}
             </li>
           );
         })}
