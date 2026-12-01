@@ -184,7 +184,10 @@ describe("editTicket (PGlite)", () => {
     const [ev] = await evs(t.id, "urgency_changed");
     expect(ev.from).toEqual({ urgency: "normal" });
     expect(ev.to).toEqual({ urgency: "urgent" });
-    expect(await notes(t.id)).toHaveLength(0);
+    // 긴급도 변경도 알린다(형준 결정): 리드 큐 티켓이라 리드들에게 하나씩.
+    const ns = await notes(t.id);
+    expect(ns.map((n) => n.userId).sort()).toEqual([w.lead.id, w.lead2.id].sort());
+    expect(ns.every((n) => n.kind === "urgency_changed")).toBe(true);
   });
 
   test("내용과 긴급도를 같이 바꾸면 이벤트 둘, 버전은 한 번만 오른다", async () => {
@@ -194,6 +197,10 @@ describe("editTicket (PGlite)", () => {
     expect(u.editedAt).toBeInstanceOf(Date);
     expect(await evs(t.id, "ticket_edited")).toHaveLength(1);
     expect(await evs(t.id, "urgency_changed")).toHaveLength(1);
+    // 알림은 수정 한 번에 받는 사람마다 하나(수정 알림)만.
+    const ns = await notes(t.id);
+    expect(ns.map((n) => n.userId).sort()).toEqual([w.lead.id, w.lead2.id].sort());
+    expect(ns.every((n) => n.kind === "ticket_edited")).toBe(true);
   });
 
   test("대상 변경: 리드 큐 → 그룹은 queued 재배치, 그룹원에게 알림 한 번(행위자 제외)", async () => {

@@ -65,7 +65,7 @@ test("요청자가 큐 대기 티켓을 고친다 → 원문·수정일·'원문
   const be = await as(browser, "be");
   await be.page.goto("/notifications");
   await expect(be.page.getByRole("link", { name: /수정 시험용 티켓이에요/ }).filter({ hasText: "티켓이 배정됐어요" })).toHaveCount(1);
-  await expect(be.page.getByRole("link", { name: /수정 시험용 티켓이에요/ }).filter({ hasText: "요청 내용이 수정됐어요" })).toHaveCount(0);
+  await expect(be.page.getByRole("link", { name: /수정 시험용 티켓이에요/ }).filter({ hasText: "티켓이 수정됐어요" })).toHaveCount(0);
 
   // 취소(Esc)는 아무것도 바꾸지 않는다
   await original(req.page).getByRole("button", { name: "수정" }).click();
