@@ -105,3 +105,36 @@ test("새 알림 토스트의 보기를 누르면 팝오버가 열린다", async
   await expect(popover(page)).toBeVisible();
   expect(page.url()).not.toMatch(/\/notifications$/);
 });
+
+test("알림 하나를 읽음으로 표시하고 지울 수 있고, 알림 화면에서 읽은 알림을 한꺼번에 지운다", async ({ page }) => {
+  const seed = readSeed();
+  const a = await seedTicket({ title: "읽음 표시 시험 알림", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const b = await seedTicket({ title: "삭제 시험 알림", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  await loginFe(page);
+  const before = await unreadCount(page);
+
+  // 팝오버: 읽음으로 표시(이동하지 않음) → 배지 1 감소
+  await bell(page).click();
+  const startUrl = page.url();
+  await popover(page).getByRole("link", { name: new RegExp(a.title) }).hover();
+  await popover(page).getByRole("button", { name: `#${a.number} 새 티켓이 들어왔어요 알림 읽음으로 표시` }).click();
+  await expect.poll(() => unreadCount(page)).toBe(before - 1);
+  expect(page.url()).toBe(startUrl);
+
+  // 팝오버: 삭제 → 목록에서 사라짐
+  const bRow = popover(page).getByRole("link", { name: new RegExp(b.title) });
+  await bRow.hover();
+  await popover(page).getByRole("button", { name: `#${b.number} 새 티켓이 들어왔어요 알림 삭제` }).click();
+  await expect(bRow).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // 알림 화면: 읽은 알림 삭제 → 읽은 것(a 포함)이 사라지고 읽지 않은 것은 남는다
+  await page.goto("/notifications");
+  await expect(page.getByRole("link", { name: new RegExp(a.title) })).toHaveCount(1);
+  await page.getByRole("button", { name: "읽은 알림 삭제" }).click();
+  await expect(page.getByText(/읽은 알림 \d+건을 삭제했어요/)).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(a.title) })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("link", { name: new RegExp(a.title) })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: new RegExp(b.title) })).toHaveCount(0);
+});

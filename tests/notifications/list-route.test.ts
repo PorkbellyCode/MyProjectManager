@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestDb } from "../helpers/db";
 import { makeProject, signUp } from "../helpers/world";
@@ -6,6 +7,7 @@ import type { Db } from "@/lib/db";
 import { notifications, ticketEvents } from "@/lib/db/schema";
 import { createDraft } from "@/lib/tickets/service";
 import { GET } from "@/app/api/notifications/route";
+import { deleteNotifications } from "@/lib/notifications/queries";
 
 // connection()은 요청 스코프 밖에서 호출하면 던지므로 테스트에서는 no-op으로 대체한다.
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -88,5 +90,23 @@ describe("GET /api/notifications", () => {
     holder.userId = other.id; // other는 이 프로젝트 멤버가 아니다(제외된 경우와 같다)
     const res = await GET();
     expect(await res.json()).toEqual({ items: [], unreadTotal: 0 });
+  });
+  test("알림 삭제: 고른 것만, 읽은 것만, 남의 알림은 그대로, 범위 없으면 아무것도 안 지움", async () => {
+    const at = new Date(Date.UTC(2026, 10, 3));
+    await notify(me.id, "commented", at, "하나");
+    await notify(me.id, "commented", at, "둘");
+    await notify(other.id, "commented", at, "남의 것");
+    const mine = await db.select().from(notifications).where(eq(notifications.userId, me.id));
+    const theirs = await db.select().from(notifications).where(eq(notifications.userId, other.id));
+
+    expect(await deleteNotifications(db, me.id, {})).toBe(0);
+    expect(await deleteNotifications(db, me.id, { ids: [theirs[0].id] })).toBe(0); // 남의 알림 id는 무시
+
+    await db.update(notifications).set({ readAt: new Date() }).where(eq(notifications.id, mine[0].id));
+    expect(await deleteNotifications(db, me.id, { readOnly: true })).toBe(1);
+    expect(await deleteNotifications(db, me.id, { ids: [mine[1].id] })).toBe(1);
+
+    expect(await db.select().from(notifications).where(eq(notifications.userId, me.id))).toHaveLength(0);
+    expect(await db.select().from(notifications).where(eq(notifications.userId, other.id))).toHaveLength(1);
   });
 });
