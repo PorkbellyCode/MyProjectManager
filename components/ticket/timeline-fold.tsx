@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import { fadeUpDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -14,9 +13,8 @@ export function AiReviewFold({ head, children }: { head: React.ReactNode; childr
   const panel = useId();
   return (
     <>
-      <button type="button" className={cn(toggle, "py-3")} aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className={cn(toggle, "group py-3")} aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)}>
         {head}
-        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-faint transition-transform", open && "rotate-90")} />
       </button>
       <ol id={panel} hidden={!open} className="ml-3.5 flex flex-col border-l border-line pl-4">
         {children}

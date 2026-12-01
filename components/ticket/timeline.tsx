@@ -1,4 +1,5 @@
-import { ExternalLink } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { formatStamp, formatTime } from "@/lib/datetime";
 import { josa } from "@/lib/ko";
 import type { TimelineItem } from "@/lib/tickets/timeline";
 import { groupTimeline, tokensLabel, type AiReviewGroup } from "@/lib/tickets/timeline-groups";
@@ -51,13 +52,6 @@ type Row = {
   trace?: string | null;
 };
 
-const fmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
-
-/** "11/30 13:37" 형식(한국 시각). */
-function stamp(at: Date): string {
-  const p = Object.fromEntries(fmt.formatToParts(at).map((x) => [x.type, x.value]));
-  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
-}
 
 const ROLE_NAME: Record<string, string> = {
   resolver: "검토",
@@ -233,7 +227,7 @@ function judgmentRow(item: TimelineItem, ctx: Ctx): Row | null {
   const name = d.stage ? STAGE_NAME[d.stage] : (ROLE_NAME[d.role] ?? d.role);
   const label = `${name}${d.round ? ` 라운드 ${d.round}` : ""}`;
   const staff = ctx.viewerRole === "lead" || ctx.viewerRole === "developer";
-  const tokens = d.inputTokens != null ? `토큰 ${d.inputTokens}+${d.outputTokens ?? 0}` : null;
+  const tokens = d.inputTokens != null ? `토큰 ${tokensLabel(d.inputTokens)}+${tokensLabel(d.outputTokens ?? 0)}` : null;
   return {
     key: d.id,
     at: item.at,
@@ -337,7 +331,6 @@ const toRow = (item: TimelineItem, ctx: Ctx): Row | null => {
 const hidden = (item: TimelineItem) =>
   item.kind === "event" && ((item.data as { type?: string }).type === "review_stage_changed" || (item.data as { type?: string }).type === "commented");
 
-const hm = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" });
 
 /** 시각은 줄 끝에 붙이고(좁으면 다음 줄 오른쪽) 행동 문구와 모양을 달리한다: 흐린 작은 고정폭 글씨. */
 const TIME = "ml-auto shrink-0 whitespace-nowrap font-mono text-xs text-faint";
@@ -369,7 +362,7 @@ function RowItem({ r, i }: { r: Row; i: number }) {
             </a>
           )}
           <time dateTime={r.at.toISOString()} className={TIME}>
-            {stamp(r.at)}
+            {formatStamp(r.at)}
           </time>
         </div>
         {r.meta && <p className="font-mono text-xs text-faint">{r.meta}</p>}
@@ -389,8 +382,8 @@ function RowItem({ r, i }: { r: Row; i: number }) {
 /** AI 검토 묶음 한 줄 요약. 제공자 이름은 묶음 안 판단 기록에서만 얻는다(추정 금지). */
 function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number }) {
   const provider = g.items.find((it) => it.kind === "judgment" && it.actor.provider)?.actor.provider;
-  const start = hm.format(g.from);
-  const end = hm.format(g.to);
+  const start = formatTime(g.from);
+  const end = formatTime(g.to);
   const parts = [
     g.judgments > 0 ? `판단 ${g.judgments}건` : null,
     g.rounds > 0 ? `인터뷰 ${g.rounds}라운드` : null,
@@ -412,7 +405,9 @@ function ReviewGroupItem({ g, ctx, i }: { g: AiReviewGroup; ctx: Ctx; i: number 
               </span>
               <span className="text-text">{["AI 검토", ...parts].join(" · ")}</span>
               {g.failed && <span className="font-medium text-destructive">실패</span>}
-              <span className={TIME}>{`${stamp(g.from).split(" ")[0]} ${start === end ? start : `${start}–${end}`}`}</span>
+              {/* 펼침 표시는 요약 문구 바로 뒤에 둔다(줄 끝에 두면 시각 열이 다른 행과 어긋난다). */}
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-faint transition-transform group-aria-expanded:rotate-90" />
+              <span className={TIME}>{`${formatStamp(g.from).split(" ")[0]} ${start === end ? start : `${start}–${end}`}`}</span>
             </div>
           </>
         }
@@ -453,15 +448,21 @@ export function CommentList({ items }: { items: TimelineItem[] }) {
       {items.map((it) => {
         const d = it.data as { id: string; body: string };
         return (
-          <li key={d.id} className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-x-2 text-sm">
-              <span className="font-semibold text-text">{it.actor.name ?? "알 수 없음"}</span>
-              <time dateTime={it.at.toISOString()} className={TIME}>
-                {stamp(it.at)}
-              </time>
+          <li key={d.id} className="flex gap-3.5">
+            {/* 활동 이력과 같은 동그란 이름 첫 글자 */}
+            <div aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sunken text-xs font-semibold text-text">
+              {(it.actor.name ?? "?").slice(0, 1)}
             </div>
-            <div className="rounded-[10px] bg-sunken px-3.5 py-3 text-sm leading-[1.7]">
-              <MarkdownView source={d.body} className="text-sm" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="flex items-center gap-x-2 text-sm">
+                <span className="font-semibold text-text">{it.actor.name ?? "알 수 없음"}</span>
+                <time dateTime={it.at.toISOString()} className={TIME}>
+                  {formatStamp(it.at)}
+                </time>
+              </div>
+              <div className="rounded-[10px] bg-sunken px-3.5 py-3 text-sm leading-[1.7]">
+                <MarkdownView source={d.body} className="text-sm" />
+              </div>
             </div>
           </li>
         );

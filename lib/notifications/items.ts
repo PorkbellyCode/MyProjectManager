@@ -1,4 +1,5 @@
 import type { NotificationView } from "./queries";
+import { formatStamp } from "@/lib/datetime";
 
 /** 알림 한 건의 화면용 모양. 알림 화면과 상단 바 팝오버(GET /api/notifications)가 같이 쓴다. */
 export type NotificationItem = {
@@ -12,14 +13,13 @@ export type NotificationItem = {
   ticket: { id: string; number: number; title: string; projectId: string; projectName: string };
 };
 
-const fmt = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
 
 export function toNotificationItems(rows: NotificationView[]): NotificationItem[] {
   return rows.map((n) => ({
     id: n.id,
     kind: n.kind,
     at: n.createdAt.toISOString(),
-    time: fmt.format(n.createdAt),
+    time: formatStamp(n.createdAt),
     read: n.readAt !== null,
     reason: n.reason,
     actorName: n.actorName,

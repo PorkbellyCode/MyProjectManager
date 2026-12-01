@@ -9,6 +9,7 @@ import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import type { AdminAgent } from "@/lib/projects/admin";
 import type { AgentRole } from "@/lib/agents/profiles";
 import type { AiProvider } from "@/lib/db/schema";
+import { formatDateTime } from "@/lib/datetime";
 
 const ROLE_LABEL: Record<AgentRole, { name: string; hint: string }> = {
   resolver: { name: "해소 검사", hint: "중복이거나 이미 해결된 요청인지 확인해요." },
@@ -18,7 +19,6 @@ const ROLE_LABEL: Record<AgentRole, { name: string; hint: string }> = {
   repo: { name: "레포 분석", hint: "레포 구조를 개요로 정리해요." },
 };
 
-const when = (d: Date) => d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
 
 function AgentCard({ projectId, agent, keyed }: { projectId: string; agent: AdminAgent; keyed: boolean }) {
   const { execute, pending, error } = useTicketAction();
@@ -76,7 +76,7 @@ function AgentCard({ projectId, agent, keyed }: { projectId: string; agent: Admi
                 <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-mono font-medium">v{v.version}</span>
                   <span className="text-muted-text">
-                    {v.editorName ?? "알 수 없음"} · {when(v.createdAt)}
+                    {v.editorName ?? "알 수 없음"} · {formatDateTime(v.createdAt)}
                   </span>
                   {v.version === agent.active.version && <span className="rounded-full bg-sunken px-2 py-0.5 text-xs">현재</span>}
                 </summary>
