@@ -52,7 +52,7 @@ export function RepoOverview({
         )}
         {failedNewer && (
           <p role="alert" className="text-destructive">
-            마지막 분석이 실패했어요: {repoFailureText(latest.error)}.
+            마지막 분석이 실패했어요 ({formatDateTime(latest.createdAt)}): {repoFailureText(latest.error)}.
           </p>
         )}
         {good ? (
