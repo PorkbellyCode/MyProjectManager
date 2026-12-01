@@ -4,11 +4,11 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { tickets } from "@/lib/db/schema";
+import { comments, tickets } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { ForbiddenError } from "@/lib/access";
 import { FeedbackInputError, clearSummaryFeedback, getSummaryFeedback, setSummaryFeedback } from "@/lib/feedback/service";
-import { EmptyCommentError, addComment } from "@/lib/comments/service";
+import { CommentDeletedError, EmptyCommentError, addComment, deleteComment, editComment } from "@/lib/comments/service";
 import {
   AiUnavailableError,
   answerDuplicate,
@@ -38,6 +38,9 @@ import { TransitionError, type ActorCtx } from "@/lib/tickets/state-machine";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import {
   addCommentSchema,
+  deleteCommentSchema,
+  editCommentSchema,
+  type CommentResult,
   answerDuplicateSchema,
   assignSchema,
   holdSchema,
@@ -86,6 +89,7 @@ function fail(err: unknown): ActionResult & { ok: false } {
     err instanceof InvalidDuplicateError ||
     err instanceof InvalidAnswerError ||
     err instanceof EmptyCommentError ||
+    err instanceof CommentDeletedError ||
     err instanceof AiUnavailableError ||
     err instanceof InvalidLinkedRefError ||
     err instanceof FeedbackInputError ||
@@ -247,6 +251,42 @@ export async function addCommentAction(projectId: string, ticketId: string, inpu
     const data = parse(addCommentSchema, input);
     await addComment(db, { ticketId, authorId: actor.userId!, body: data.body });
   });
+}
+
+/** 이 티켓의 댓글인지 확인한다(다른 티켓·프로젝트의 댓글 id로 부르는 것을 막는다). 실제 권한은 서비스가 댓글→티켓→프로젝트로 다시 확인한다. */
+async function commentIn(ticketId: string, commentId: string) {
+  const [c] = await db.select({ ticketId: comments.ticketId }).from(comments).where(eq(comments.id, commentId));
+  if (!c || c.ticketId !== ticketId) throw new TicketNotFoundError();
+}
+
+/** 댓글 고치기(작성자만). 알림·활동 이력 없음. 갱신된 댓글 요약만 돌려준다. */
+export async function editCommentAction(projectId: string, ticketId: string, input: unknown): Promise<CommentResult> {
+  try {
+    const actor = await actorFor(projectId);
+    await ticketIn(projectId, ticketId);
+    const data = parse(editCommentSchema, input);
+    await commentIn(ticketId, data.commentId);
+    const c = await editComment(db, { commentId: data.commentId, userId: actor.userId!, body: data.body });
+    refresh();
+    return { ok: true, comment: { id: c.id, body: c.body, editedAt: c.editedAt, deletedAt: c.deletedAt } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 댓글 지우기(작성자 또는 리드, 소프트 삭제). 알림·활동 이력 없음. */
+export async function deleteCommentAction(projectId: string, ticketId: string, input: unknown): Promise<CommentResult> {
+  try {
+    const actor = await actorFor(projectId);
+    await ticketIn(projectId, ticketId);
+    const data = parse(deleteCommentSchema, input);
+    await commentIn(ticketId, data.commentId);
+    const c = await deleteComment(db, { commentId: data.commentId, userId: actor.userId! });
+    refresh();
+    return { ok: true, comment: { id: c.id, body: c.body, editedAt: c.editedAt, deletedAt: c.deletedAt } };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 /** AI 검토 결과 평가(👍/👎). 티켓을 볼 수 있는 멤버만. 알림·활동 이력은 남기지 않는다. 갱신된 개수·내 평가만 돌려준다(화면은 이 값으로 바로 그린다). */

@@ -124,6 +124,17 @@ export const addCommentSchema = z.object({
   body: z.string().trim().min(1, "댓글 내용을 적어 주세요.").max(50_000),
 });
 
+export const editCommentSchema = z.object({
+  commentId: z.string().uuid(),
+  body: z.string().trim().min(1, "댓글 내용을 적어 주세요.").max(50_000),
+});
+
+export const deleteCommentSchema = z.object({ commentId: z.string().uuid() });
+
+/** 수정·삭제 뒤 돌려주는 갱신된 댓글 요약(본문 원문은 삭제되면 비어 있다). */
+export type CommentSummary = { id: string; body: string; editedAt: Date | null; deletedAt: Date | null };
+export type CommentResult = { ok: true; comment: CommentSummary } | Extract<ActionResult, { ok: false }>;
+
 /** 회수 사유 선택지(요청자). "직접 입력"이면 note에 적는다. */
 export const WITHDRAW_REASONS = ["내 실수였어요", "더 이상 필요 없어요"] as const;
 
