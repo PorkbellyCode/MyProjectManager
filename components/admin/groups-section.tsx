@@ -17,6 +17,7 @@ import {
 import { groupFormSchema, type GroupFormValues } from "@/app/p/[projectId]/admin/schemas";
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import type { AdminGroup, AdminMember } from "@/lib/projects/admin";
+import { SectionHeader } from "@/app/p/[projectId]/admin/section-header";
 import { ROLE_LABEL } from "./members-section";
 
 function GroupFields({ form, idPrefix }: { form: ReturnType<typeof useForm<GroupFormValues>>; idPrefix: string }) {
@@ -122,13 +123,13 @@ export function GroupsSection({ projectId, groups, members }: { projectId: strin
   const form = useForm<GroupFormValues>({ resolver: zodResolver(groupFormSchema), defaultValues: { name: "", scopeDescription: "", repoTags: "" } });
 
   return (
-    <section aria-labelledby="groups-h" className="flex flex-col gap-4">
-      <h2 id="groups-h" className="text-xl font-semibold leading-[1.4]">
-        그룹
-      </h2>
-      <p className="max-w-prose text-sm leading-[1.75] text-muted-text">
-        그룹은 티켓을 받는 큐예요. 그룹원은 개발자나 리드만 될 수 있고, 요청자로 바꾸면 그룹에서 빠져요.
-      </p>
+    <section aria-labelledby="sec-groups" id="groups" className="flex scroll-mt-24 flex-col gap-4">
+      <SectionHeader
+        level="h3"
+        id="sec-groups"
+        title="그룹"
+        description="그룹은 티켓을 받는 큐예요. 그룹원은 개발자나 리드만 될 수 있고, 요청자로 바꾸면 그룹에서 빠져요."
+      />
       {groups.map((g) => (
         <GroupCard key={`${g.id}:${g.name}:${g.scopeDescription}:${g.repoTags.join()}:${g.memberIds.join()}`} projectId={projectId} group={g} staff={staff} />
       ))}
@@ -141,7 +142,7 @@ export function GroupsSection({ projectId, groups, members }: { projectId: strin
         })}
         className="flex flex-col gap-4 rounded-[14px] border border-dashed border-line bg-surface p-5"
       >
-        <h3 className="text-sm font-medium">새 그룹</h3>
+        <h4 className="text-sm font-medium">새 그룹</h4>
         <GroupFields form={form} idPrefix="new-group" />
         {error && (
           <p role="alert" className="text-sm text-destructive">
