@@ -133,6 +133,11 @@ export const resolveFormSchema = z.object({
 export const setUrgencySchema = z.object({ expectedVersion: version, to: z.enum(["low", "normal", "high", "urgent"]) });
 
 export const markReadSchema = z.object({ ids: z.array(z.string().uuid()).max(100).optional() });
+/** 알림 삭제: ids(최대 100) 또는 읽은 알림 전부(readOnly) 중 하나. */
+export const deleteNotificationsSchema = z.union([
+  z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(),
+  z.object({ readOnly: z.literal(true) }).strict(),
+]);
 
 export const addCommentSchema = z.object({
   body: z.string().trim().min(1, "댓글 내용을 적어 주세요.").max(50_000),

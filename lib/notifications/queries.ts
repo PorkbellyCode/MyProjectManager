@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { member, notifications, projects, ticketEvents, tickets, user } from "@/lib/db/schema";
 
@@ -73,6 +73,26 @@ export async function markNotificationsRead(db: Db, userId: string, ids?: readon
     .update(notifications)
     .set({ readAt: new Date() })
     .where(and(eq(notifications.userId, userId), isNull(notifications.readAt), ids ? inArray(notifications.id, [...ids]) : undefined))
+    .returning({ id: notifications.id });
+  return rows.length;
+}
+
+/**
+ * 내 알림을 지운다(되돌릴 수 없음). ids를 주면 그 알림들, `readOnly`면 읽은 알림 전부.
+ * 다른 사람의 알림 id는 무시된다(userId로 한정). 지운 개수를 돌려준다.
+ */
+export async function deleteNotifications(db: Db, userId: string, opts: { ids?: readonly string[]; readOnly?: boolean }): Promise<number> {
+  if (opts.ids && opts.ids.length === 0) return 0;
+  if (!opts.ids && !opts.readOnly) return 0; // 실수로 전부 지우지 않도록 범위를 꼭 받는다
+  const rows = await db
+    .delete(notifications)
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        opts.ids ? inArray(notifications.id, [...opts.ids]) : undefined,
+        opts.readOnly ? isNotNull(notifications.readAt) : undefined,
+      ),
+    )
     .returning({ id: notifications.id });
   return rows.length;
 }

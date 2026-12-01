@@ -36,7 +36,7 @@ import {
 import { InvalidLinkedRefError } from "@/lib/tickets/linked-refs";
 import { submittedOnly } from "@/lib/tickets/visibility";
 import { searchTickets, type TicketHit } from "@/lib/tickets/list";
-import { markNotificationsRead } from "@/lib/notifications/queries";
+import { deleteNotifications, markNotificationsRead } from "@/lib/notifications/queries";
 import { TransitionError, type ActorCtx } from "@/lib/tickets/state-machine";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import {
@@ -48,6 +48,7 @@ import {
   assignSchema,
   holdSchema,
   markReadSchema,
+  deleteNotificationsSchema,
   proposeWontDoSchema,
   reopenClosedSchema,
   resolveSchema,
@@ -443,6 +444,16 @@ export async function markNotificationsReadAction(input: unknown): Promise<{ ok:
   const r = markReadSchema.safeParse(input);
   if (!r.success) return { ok: false, error: "알림 값이 올바르지 않아요." };
   const count = await markNotificationsRead(db, u.id, r.data.ids);
+  return { ok: true, count };
+}
+
+/** 내 알림 삭제. ids 또는 읽은 알림 전부. 다른 사람의 알림은 지워지지 않는다(userId로 한정). */
+export async function deleteNotificationsAction(input: unknown): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const u = await getSessionUser();
+  if (!u) return { ok: false, error: "로그인이 필요해요." };
+  const r = deleteNotificationsSchema.safeParse(input);
+  if (!r.success) return { ok: false, error: "알림 값이 올바르지 않아요." };
+  const count = await deleteNotifications(db, u.id, "ids" in r.data ? { ids: r.data.ids } : { readOnly: true });
   return { ok: true, count };
 }
 

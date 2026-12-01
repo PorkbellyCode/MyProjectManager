@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CheckCheck, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotificationRow } from "@/components/notifications/notification-row";
-import { markNotificationsReadAction } from "@/app/p/[projectId]/tickets/actions";
+import { deleteNotificationsAction, markNotificationsReadAction } from "@/app/p/[projectId]/tickets/actions";
 import { NOTIFICATIONS_CHANGED } from "@/lib/notifications/labels";
 import { showProjectName, type NotificationItem } from "@/lib/notifications/items";
 
@@ -73,6 +73,28 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
     onClose();
   }
 
+  const [rowFailed, setRowFailed] = useState<string | null>(null);
+
+  async function markOne(item: NotificationItem) {
+    setRowFailed(null);
+    markRead([item.id]);
+    const r = await markNotificationsReadAction({ ids: [item.id] }).catch(() => null);
+    if (!r || !r.ok) return setRowFailed("읽음 처리하지 못했어요. 잠시 뒤에 다시 시도해 주세요.");
+    notifyBadge();
+  }
+
+  async function removeOne(item: NotificationItem) {
+    setRowFailed(null);
+    const r = await deleteNotificationsAction({ ids: [item.id] }).catch(() => null);
+    if (!r || !r.ok) return setRowFailed("삭제하지 못했어요. 잠시 뒤에 다시 시도해 주세요.");
+    setLoad((l) =>
+      l.status !== "ready"
+        ? l
+        : { status: "ready", items: l.items.filter((i) => i.id !== item.id), unreadTotal: item.read ? l.unreadTotal : Math.max(0, l.unreadTotal - 1) },
+    );
+    notifyBadge();
+  }
+
   function readAll() {
     setReadAllFailed(false);
     startAll(async () => {
@@ -105,6 +127,11 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
         </Button>
       </div>
 
+      {rowFailed && (
+        <p role="alert" className="border-b border-line px-4 py-2 text-xs text-destructive">
+          {rowFailed}
+        </p>
+      )}
       {readAllFailed && (
         <p role="alert" className="border-b border-line px-4 py-2 text-xs text-destructive">
           읽음 처리하지 못했어요. 잠시 뒤에 다시 시도해 주세요.
@@ -139,7 +166,16 @@ export function NotificationPopoverBody({ onClose }: { onClose: () => void }) {
               const href = `/p/${n.ticket.projectId}/tickets/${n.ticket.id}`;
               return (
                 <li key={n.id} className="border-b border-line last:border-b-0">
-                  <NotificationRow compact item={n} read={n.read} showProject={showProject} href={href} onClick={(e) => void open(e, n, href)} />
+                  <NotificationRow
+                    compact
+                    item={n}
+                    read={n.read}
+                    showProject={showProject}
+                    href={href}
+                    onClick={(e) => void open(e, n, href)}
+                    onMarkRead={() => void markOne(n)}
+                    onDelete={() => void removeOne(n)}
+                  />
                 </li>
               );
             })}
