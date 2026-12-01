@@ -12,7 +12,7 @@ import {
   type AiProvider,
 } from "@/lib/db/schema";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
-import { AGENT_ROLES, getActiveProfile, listProfileVersions, type AgentProfile, type AgentRole, type ProfileVersionRow } from "@/lib/agents/profiles";
+import { AGENT_ROLES, getActiveProfile, listProfileVersions, type AgentProfile, type AgentRole } from "@/lib/agents/profiles";
 import { getLatestSnapshot, type RepoSnapshot } from "@/lib/agents/repo-analyst";
 
 export type ProjectSummary = {
@@ -71,7 +71,8 @@ export async function getRepoPageData(db: Db, projectId: string): Promise<RepoPa
 export type AdminMember = { userId: string; name: string; email: string; role: MemberRole };
 export type AdminInvitation = { id: string; email: string; role: MemberRole; expiresAt: Date };
 export type AdminGroup = { id: string; name: string; scopeDescription: string; repoTags: string[]; memberIds: string[] };
-export type AdminAgent = { role: AgentRole; active: AgentProfile; versions: ProfileVersionRow[] };
+/** 카드에 보이는 건 작성일(첫 버전)과 마지막 수정(첫 버전 뒤에 저장된 게 있을 때만)뿐이다. 버전 행 자체는 평가 비교용으로 DB에 남는다. */
+export type AdminAgent = { role: AgentRole; active: AgentProfile; createdAt: Date; updated: { at: Date; editorName: string | null } | null };
 
 export type AdminData = {
   project: ProjectSummary;
@@ -144,7 +145,14 @@ export async function getAdminAgents(db: Db, projectId: string): Promise<AdminAg
     AGENT_ROLES.map(async (role): Promise<AdminAgent | null> => {
       const versions = await listProfileVersions(db, projectId, role);
       if (versions.length === 0) return null;
-      return { role, active: await getActiveProfile(db, projectId, role), versions };
+      const first = versions[versions.length - 1];
+      const last = versions[0];
+      return {
+        role,
+        active: await getActiveProfile(db, projectId, role),
+        createdAt: first.createdAt,
+        updated: versions.length > 1 ? { at: last.createdAt, editorName: last.editorName } : null,
+      };
     }),
   );
   return list.filter((a): a is AdminAgent => a !== null);

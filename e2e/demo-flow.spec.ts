@@ -174,6 +174,9 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
   await expect(log.getByText(/중복 확인.* 판단을 마쳤어요/)).toBeVisible();
   await expect(log.getByText(/인터뷰 라운드 1 판단을 마쳤어요/)).toBeVisible();
   await expect(log.getByText("Claude").first()).toBeVisible();
+  // 판단 줄은 "Claude · 해소 검사"처럼 에이전트 이름을 보이고, 리드에게는 그 에이전트 카드로 가는 링크다.
+  await expect(log.getByText(/Claude · /).first()).toBeVisible();
+  await expect(log.getByRole("link", { name: "해소 검사" }).first()).toHaveAttribute("href", /\/admin\/agents#agent-resolver$/);
   await expect(log.getByText(/제출했어요 → AI 기능 그룹/)).toBeVisible();
   await expect(log.getByText("가져갔어요")).toBeVisible();
   // 댓글은 이력이 아니라 댓글 섹션에만 있다.
@@ -187,6 +190,14 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
   await expect(lead.page.getByRole("table", { name: "티켓 목록" }).getByRole("link", { name: SEED_TICKET_TITLES.dup })).toBeVisible();
   await shot(lead.page, "task-17-demo-list.png");
 
+  // 개발자에게는 같은 에이전트 이름이 링크 없이 글씨로만 보인다(관리자 화면은 리드만).
+  const dev = await as(browser, "ai");
+  await dev.page.goto(`/p/${projectId}/tickets/${firstTicketId}`);
+  await expandActivity(dev.page);
+  await expect(activity(dev.page).getByText(/Claude · 해소 검사/).first()).toBeVisible();
+  await expect(activity(dev.page).getByRole("link", { name: "해소 검사" })).toHaveCount(0);
+
+  await dev.ctx.close();
   await lead.ctx.close();
   await qa.ctx.close();
 });
