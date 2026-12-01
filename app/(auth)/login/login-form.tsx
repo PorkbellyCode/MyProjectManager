@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { AuthFrame } from "@/components/app-shell/auth-frame";
@@ -47,6 +48,12 @@ export function LoginForm() {
         <Button type="submit" disabled={pending} className="w-full">
           로그인
         </Button>
+        <p className="text-center text-sm text-muted-text">
+          계정이 없나요?{" "}
+          <Link href="/signup" className="font-medium text-text underline underline-offset-2">
+            가입하기
+          </Link>
+        </p>
       </form>
     </AuthFrame>
   );
