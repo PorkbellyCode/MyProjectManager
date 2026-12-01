@@ -192,7 +192,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
             <ConfirmCard projectId={d.project.id} ticketId={t.id} version={t.version} linkedRefs={d.linkedRefs} repoUrl={d.project.repoUrl} />
           )}
           {submitted && (d.summary || t.aiAvailable) && (
-            <SummaryPanel summary={d.summary} provider={summaryProvider} pending={waitingSummary} />
+            <SummaryPanel summary={d.summary} provider={summaryProvider} pending={waitingSummary} feedback={d.feedback} projectId={d.project.id} ticketId={t.id} />
           )}
         </div>
 

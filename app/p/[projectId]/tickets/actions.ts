@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { tickets } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import { ForbiddenError } from "@/lib/access";
+import { FeedbackInputError, clearSummaryFeedback, getSummaryFeedback, setSummaryFeedback } from "@/lib/feedback/service";
 import { EmptyCommentError, addComment } from "@/lib/comments/service";
 import {
   AiUnavailableError,
@@ -56,6 +57,8 @@ import {
   versionOnlySchema,
   type ActionResult,
   type CreateTicketResult,
+  type FeedbackResult,
+  rateSummarySchema,
 } from "./schemas";
 
 /**
@@ -85,6 +88,7 @@ function fail(err: unknown): ActionResult & { ok: false } {
     err instanceof EmptyCommentError ||
     err instanceof AiUnavailableError ||
     err instanceof InvalidLinkedRefError ||
+    err instanceof FeedbackInputError ||
     err instanceof ActionInputError
   ) {
     return { ok: false, code: "invalid", error: err.message };
@@ -243,6 +247,31 @@ export async function addCommentAction(projectId: string, ticketId: string, inpu
     const data = parse(addCommentSchema, input);
     await addComment(db, { ticketId, authorId: actor.userId!, body: data.body });
   });
+}
+
+/** AI 검토 결과 평가(👍/👎). 티켓을 볼 수 있는 멤버만. 알림·활동 이력은 남기지 않는다. 갱신된 개수·내 평가만 돌려준다(화면은 이 값으로 바로 그린다). */
+export async function rateSummaryAction(projectId: string, ticketId: string, input: unknown): Promise<FeedbackResult> {
+  try {
+    const actor = await actorFor(projectId);
+    await ticketIn(projectId, ticketId);
+    const data = parse(rateSummarySchema, input);
+    await setSummaryFeedback(db, { ticketId, userId: actor.userId!, ...data });
+    return { ok: true, feedback: await getSummaryFeedback(db, ticketId, actor.userId!) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 같은 버튼을 다시 눌러 평가를 취소한다. */
+export async function clearSummaryRatingAction(projectId: string, ticketId: string): Promise<FeedbackResult> {
+  try {
+    const actor = await actorFor(projectId);
+    await ticketIn(projectId, ticketId);
+    await clearSummaryFeedback(db, { ticketId, userId: actor.userId! });
+    return { ok: true, feedback: await getSummaryFeedback(db, ticketId, actor.userId!) };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 // ---------- 처리 담당(개발자·리드) 액션 ----------

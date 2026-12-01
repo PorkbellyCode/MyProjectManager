@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, primaryKey, timestamp, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, primaryKey, timestamp, text, unique, uuid } from "drizzle-orm/pg-core";
 import type { RequiredField } from "@/lib/agents/interview";
 import { aiJudgments } from "./ai";
 import { user } from "./auth";
@@ -55,3 +55,29 @@ export const ticketSummaries = pgTable("ticket_summaries", {
   editedAt: timestamp("edited_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export type FeedbackRating = "up" | "down";
+export type FeedbackReason = "wrong" | "missing" | "unneeded" | "other";
+
+/** AI 검토 결과(요약을 만든 summarizer 판단)에 대한 사람의 평가. 사용자당 판단 하나에 평가 하나. */
+export const aiFeedback = pgTable(
+  "ai_feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    judgmentId: uuid("judgment_id")
+      .notNull()
+      .references(() => aiJudgments.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    rating: text("rating").$type<FeedbackRating>().notNull(),
+    reason: text("reason").$type<FeedbackReason>(),
+    note: text("note"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [unique("ai_feedback_judgment_user_unique").on(t.judgmentId, t.userId), index("ai_feedback_ticket_idx").on(t.ticketId)],
+);

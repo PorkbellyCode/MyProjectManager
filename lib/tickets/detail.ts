@@ -1,3 +1,4 @@
+import { getSummaryFeedback, type SummaryFeedback } from "@/lib/feedback/service";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { getAiReadiness } from "@/lib/ai/readiness";
@@ -122,6 +123,8 @@ export type TicketDetail = {
   openTurn: OpenTurn | null;
   summary: SummaryView | null;
   /** 제출 직후 AI 검토 결과를 기다리는 중(화면이 잠깐 새로 고친다). AI를 쓰는 티켓만, 제출 뒤 3분까지. */
+  /** AI 검토 결과 평가(개수·내 평가). judgmentId가 null이면 평가 불가. */
+  feedback: SummaryFeedback;
   summaryPending: boolean;
   timeline: TimelineItem[];
   /** 처리 완료 때 링크한 PR/커밋(가장 최근 resolve 이벤트). */
@@ -221,6 +224,7 @@ export async function getTicketDetail(
     if (r) refs[r.id] = r;
   }
 
+  const feedback: SummaryFeedback = summaryRow ? await getSummaryFeedback(db, t.id, input.userId) : { judgmentId: null, up: 0, down: 0, mine: null };
   const summaryData = summaryRow?.data as { fillRate?: number } | undefined;
   const isAuthor = t.authorId === input.userId;
   const shape = { ...t };
@@ -262,6 +266,7 @@ export async function getTicketDetail(
           editedAt: summaryRow.editedAt,
         }
       : null,
+    feedback,
     summaryPending: !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
     timeline,
     linkedRefs: ((resolveEvent?.to as { linkedRefs?: unknown } | null)?.linkedRefs as string[] | undefined)?.filter((r) => typeof r === "string") ?? [],
