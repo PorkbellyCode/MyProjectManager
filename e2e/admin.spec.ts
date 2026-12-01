@@ -79,12 +79,15 @@ test("③ 그룹 '프론트'를 만들고 개발자를 지정하면 새 티켓�
 
   const card = page.getByRole("region", { name: "그룹 프론트" });
   await expect(card).toBeVisible();
-  await card.getByLabel(new RegExp(seed.dev.name)).check();
-  await card.getByRole("button", { name: "그룹원 저장" }).click();
-  await expect(page.getByText("그룹원을 저장했어요.")).toBeVisible();
-  await expect(card.getByLabel(new RegExp(seed.dev.name))).toBeChecked();
+  // 그룹원은 "그룹원 편집"의 검색되는 목록에서 고르면 바로 저장된다.
+  await card.getByRole("button", { name: "프론트 그룹원 편집" }).click();
+  await page.locator('[data-slot="popover-content"]').getByRole("option", { name: new RegExp(seed.dev.name) }).click();
+  await expect(page.getByText(`${seed.dev.name}님을 그룹원으로 넣었어요.`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card.getByTestId("group-member-count")).toHaveText("그룹원 1명");
   await page.reload();
-  await expect(page.getByRole("region", { name: "그룹 프론트" }).getByLabel(new RegExp(seed.dev.name))).toBeChecked();
+  await expect(page.getByRole("region", { name: "그룹 프론트" }).getByTestId("group-member-count")).toHaveText("그룹원 1명");
+  await expect(page.locator(`[data-member="${seed.dev.email}"]`)).toContainText("프론트");
 
   await page.goto(`/p/${seed.claudeProject.id}/tickets/new`);
   await page.getByRole("combobox", { name: "담당 대상" }).click();
@@ -138,7 +141,9 @@ test("④ 이메일로 초대하면 다른 브라우저로 가입해 요청자�
   await expect(page.getByText("역할을 바꿨어요.")).toBeVisible({ timeout: 15_000 });
   await expect(role).toHaveValue("developer");
   // 같은 화면의 그룹 카드도 새로고침 없이 맞게 바뀐다: 개발자가 되면 그룹원 후보에 나타난다.
-  await expect(page.getByRole("region", { name: "그룹 프론트" }).getByLabel(/신입요청/)).toBeVisible();
+  await page.getByRole("region", { name: "그룹 프론트" }).getByRole("button", { name: "프론트 그룹원 편집" }).click();
+  await expect(page.locator('[data-slot="popover-content"]').getByRole("option", { name: /신입요청/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.reload();
   await expect(page.getByLabel("신입요청 역할")).toHaveValue("developer");
 

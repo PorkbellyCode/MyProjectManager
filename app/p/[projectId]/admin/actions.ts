@@ -10,7 +10,8 @@ import { ForbiddenError, getMembership } from "@/lib/access";
 import { ADMIN_ACTION_NEED, assertCanInviteRole, requireAdminAccess, type AdminNeed } from "@/lib/projects/admin-access";
 import { AgentProfileRuleError, updateAgentProfile } from "@/lib/agents/update-profile";
 import { updateOverviewTags } from "@/lib/agents/repo-analyst";
-import { deleteGroup, setGroupMembers, updateGroup, upsertGroup } from "@/lib/groups/service";
+import { deleteGroup, setGroupMembers, setGroupMembership, updateGroup, upsertGroup } from "@/lib/groups/service";
+import { setPermission } from "@/lib/permissions";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import type { MemberRole } from "@/lib/auth-roles";
 import { isUuid } from "@/lib/tickets/detail";
@@ -44,6 +45,8 @@ import {
   saveProfileSchema,
   setAccentSchema,
   setGroupMembersSchema,
+  setGroupMembershipSchema,
+  setPermissionSchema,
   setProviderSchema,
   updateGroupSchema,
   updateTagsSchema,
@@ -137,6 +140,15 @@ export async function removeMemberAction(projectId: string, input: unknown): Pro
   });
 }
 
+/** 멤버 권한 켜고 끄기. 리드만, 내 권한은 못 바꾼다(서비스도 리드·요청자 분류 권한을 다시 막는다). */
+export async function setPermissionAction(projectId: string, input: unknown): Promise<ActionResult> {
+  return run(projectId, ADMIN_ACTION_NEED.setPermission, async (lead) => {
+    const d = parse(setPermissionSchema, input);
+    if (d.userId === lead.userId) throw new InputError("내 권한은 바꿀 수 없어요.");
+    await setPermission(db, { projectId, targetUserId: d.userId, permission: d.permission, on: d.on, actorId: lead.userId });
+  });
+}
+
 // ---------- 그룹 ----------
 export async function createGroupAction(projectId: string, input: unknown): Promise<ActionResult> {
   return run(projectId, ADMIN_ACTION_NEED.createGroup, async () => {
@@ -166,6 +178,20 @@ export async function setGroupMembersAction(projectId: string, input: unknown): 
     const d = parse(setGroupMembersSchema, input);
     await groupIn(projectId, d.groupId);
     await setGroupMembers(db, d.groupId, d.userIds);
+  });
+}
+
+/** 멤버 한 명의 그룹 소속 하나를 바꾼다. 그룹은 이 프로젝트의 것이어야 하고, 요청자·비멤버는 서비스가 거부한다. */
+export async function setGroupMembershipAction(projectId: string, input: unknown): Promise<ActionResult> {
+  return run(projectId, ADMIN_ACTION_NEED.setGroupMembership, async () => {
+    const d = parse(setGroupMembershipSchema, input);
+    await groupIn(projectId, d.groupId);
+    try {
+      await setGroupMembership(db, d.groupId, d.userId, d.on);
+    } catch (e) {
+      if (e instanceof InvalidTargetError) throw new InputError("요청자나 프로젝트 밖의 사람은 그룹에 넣을 수 없어요.");
+      throw e;
+    }
   });
 }
 

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useOptimistic } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,14 +11,15 @@ import { Label } from "@/components/ui/label";
 import {
   createGroupAction,
   deleteGroupAction,
-  setGroupMembersAction,
+  setGroupMembershipAction,
   updateGroupAction,
 } from "@/app/p/[projectId]/admin/actions";
 import { groupFormSchema, type GroupFormValues } from "@/app/p/[projectId]/admin/schemas";
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import type { AdminGroup, AdminMember } from "@/lib/projects/admin";
 import { SectionHeader } from "@/app/p/[projectId]/admin/section-header";
-import { ROLE_LABEL } from "./members-section";
+import { ROLE_LABEL } from "./member-table";
+import { GroupPicker } from "./group-picker";
 
 function GroupFields({ form, idPrefix }: { form: ReturnType<typeof useForm<GroupFormValues>>; idPrefix: string }) {
   const { errors } = form.formState;
@@ -44,13 +45,26 @@ function GroupFields({ form, idPrefix }: { form: ReturnType<typeof useForm<Group
 
 function GroupCard({ projectId, group, staff }: { projectId: string; group: AdminGroup; staff: AdminMember[] }) {
   const { execute, pending, error } = useTicketAction();
-  const [picked, setPicked] = useState<string[]>(group.memberIds);
+  // 그룹원은 고를 때마다 바로 저장한다. 저장하는 동안 먼저 보여 주고, 실패하면 서버 값으로 돌아간다.
+  const [memberIds, changeMember] = useOptimistic(group.memberIds, (cur: string[], c: { userId: string; on: boolean }) =>
+    c.on ? [...new Set([...cur, c.userId])] : cur.filter((x) => x !== c.userId),
+  );
   const form = useForm<GroupFormValues>({
     resolver: zodResolver(groupFormSchema),
     defaultValues: { name: group.name, scopeDescription: group.scopeDescription, repoTags: group.repoTags.join(", ") },
   });
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const membersDirty = [...picked].sort().join() !== [...group.memberIds].sort().join();
+  const toggle = (userId: string, on: boolean) => {
+    const name = staff.find((m) => m.userId === userId)?.name ?? "멤버";
+    void execute(
+      async () => {
+        changeMember({ userId, on });
+        return setGroupMembershipAction(projectId, { groupId: group.id, userId, on });
+      },
+      { success: on ? `${name}님을 그룹원으로 넣었어요.` : `${name}님을 그룹에서 뺐어요.` },
+    );
+  };
+  // 그룹원 수는 지금 후보(개발자·리드) 중 소속인 사람만 센다.
+  const count = memberIds.filter((id) => staff.some((m) => m.userId === id)).length;
 
   return (
     <section aria-label={`그룹 ${group.name}`} className="flex flex-col gap-4 rounded-[14px] border border-line bg-surface p-5">
@@ -79,35 +93,23 @@ function GroupCard({ projectId, group, staff }: { projectId: string; group: Admi
           </Button>
         </div>
       </form>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">그룹원</legend>
-        {staff.length === 0 ? (
-          <p className="text-sm text-muted-text">개발자나 리드가 없어요.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {staff.map((m) => (
-              <li key={m.userId}>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm pointer-coarse:min-h-11 pointer-coarse:px-4 has-[:checked]:border-brand has-[:checked]:bg-brand-sel">
-                  <input type="checkbox" className="size-4 accent-[var(--brand)] pointer-coarse:size-5" checked={picked.includes(m.userId)} onChange={() => toggle(m.userId)} />
-                  {m.name}
-                  <span className="text-xs text-muted-text">{ROLE_LABEL[m.role]}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={pending || !membersDirty}
-            onClick={() => void execute(() => setGroupMembersAction(projectId, { groupId: group.id, userIds: picked }), { success: "그룹원을 저장했어요." })}
-          >
-            그룹원 저장
-          </Button>
-        </div>
-      </fieldset>
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <p className="inline-flex items-center gap-1.5 text-sm" data-testid="group-member-count">
+          <Users className="size-4 text-faint" aria-hidden />
+          그룹원 {count}명
+        </p>
+        <GroupPicker
+          label={`${group.name} 그룹원 편집`}
+          searchLabel="멤버 검색"
+          empty="개발자나 리드가 없어요."
+          options={staff.map((m) => ({ id: m.userId, label: m.name, sub: `${ROLE_LABEL[m.role]} · ${m.email}` }))}
+          selected={memberIds}
+          onToggle={toggle}
+          triggerClassName="h-8 rounded-md border-solid px-3 text-sm text-text pointer-coarse:h-11"
+        >
+          그룹원 편집
+        </GroupPicker>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -128,10 +130,10 @@ export function GroupsSection({ projectId, groups, members }: { projectId: strin
         level="h3"
         id="sec-groups"
         title="그룹"
-        description="그룹은 티켓을 받는 큐예요. 그룹원은 개발자나 리드만 될 수 있고, 요청자로 바꾸면 그룹에서 빠져요."
+        description="그룹은 티켓을 받는 큐예요. 그룹원은 개발자나 리드만 될 수 있고, 요청자로 바꾸면 그룹에서 빠져요. 멤버 표에서도 바꿀 수 있어요."
       />
       {groups.map((g) => (
-        <GroupCard key={`${g.id}:${g.name}:${g.scopeDescription}:${g.repoTags.join()}:${g.memberIds.join()}`} projectId={projectId} group={g} staff={staff} />
+        <GroupCard key={`${g.id}:${g.name}:${g.scopeDescription}:${g.repoTags.join()}`} projectId={projectId} group={g} staff={staff} />
       ))}
       <form
         noValidate

@@ -5,19 +5,8 @@ import { memberPermissions, memberPermissionEvents } from "@/lib/db/schema";
 import { ForbiddenError, getMembership, type MemberRole } from "@/lib/access";
 import { ProjectRuleError } from "@/lib/projects/service";
 
-export const PERMISSIONS = ["agents.manage", "domain.edit", "members.manage", "tickets.triage"] as const;
-export type Permission = (typeof PERMISSIONS)[number];
-
-export const PERMISSION_LABEL: Record<Permission, string> = {
-  "agents.manage": "에이전트 관리",
-  "domain.edit": "도메인 지식 편집",
-  "members.manage": "멤버·그룹 관리",
-  "tickets.triage": "티켓 분류",
-};
-
-export function isPermission(v: string): v is Permission {
-  return (PERMISSIONS as readonly string[]).includes(v);
-}
+export { PERMISSIONS, PERMISSION_LABEL, isPermission, type Permission } from "@/lib/permission-keys";
+import { PERMISSIONS, isPermission, type Permission } from "@/lib/permission-keys";
 
 /** 멤버가 따로 받은 권한. (리드의 암묵적 전권은 `can`이 처리한다.) */
 export async function getPermissions(db: Db, projectId: string, userId: string): Promise<Set<Permission>> {
@@ -26,6 +15,19 @@ export async function getPermissions(db: Db, projectId: string, userId: string):
     .from(memberPermissions)
     .where(and(eq(memberPermissions.projectId, projectId), eq(memberPermissions.userId, userId)));
   return new Set(rows.map((r) => r.permission).filter(isPermission));
+}
+
+/** 프로젝트 멤버별로 따로 받은 권한(PERMISSIONS 순서). 권한이 없는 멤버는 키가 없다. 관리자 멤버 표가 쓴다. */
+export async function getProjectPermissions(db: Db, projectId: string): Promise<Record<string, Permission[]>> {
+  const rows = await db
+    .select({ userId: memberPermissions.userId, permission: memberPermissions.permission })
+    .from(memberPermissions)
+    .where(eq(memberPermissions.projectId, projectId));
+  const out: Record<string, Permission[]> = {};
+  for (const p of PERMISSIONS) {
+    for (const r of rows) if (r.permission === p) (out[r.userId] ??= []).push(p);
+  }
+  return out;
 }
 
 export function can(m: { role: MemberRole; permissions: ReadonlySet<Permission> }, p: Permission): boolean {

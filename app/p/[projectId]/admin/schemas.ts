@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HEX_RE } from "@/lib/theme/accent";
+import { PERMISSIONS } from "@/lib/permission-keys";
 
 /** 관리자 액션의 입력 스키마. 서버 액션(검증)과 클라이언트 폼(react-hook-form)이 같이 쓴다. */
 
@@ -39,6 +40,13 @@ export const updateGroupSchema = groupFormSchema
   .transform((v) => ({ ...v, repoTags: parseTags(v.repoTags) }));
 export const deleteGroupSchema = z.object({ groupId: uuid });
 export const setGroupMembersSchema = z.object({ groupId: uuid, userIds: z.array(id).max(200) });
+/** 멤버 한 명을 그룹 하나에 넣거나 뺀다(멤버 표의 그룹 칩·그룹 카드의 그룹원 편집). */
+export const setGroupMembershipSchema = z.object({ groupId: uuid, userId: id, on: z.boolean() });
+export const setPermissionSchema = z.object({
+  userId: id,
+  permission: z.enum(PERMISSIONS, { error: "권한을 확인해 주세요." }),
+  on: z.boolean(),
+});
 
 export const setProviderSchema = z.object({ provider: providerSchema });
 export const accentFormSchema = z.object({
