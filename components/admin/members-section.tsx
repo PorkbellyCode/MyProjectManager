@@ -19,6 +19,7 @@ import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import type { AdminInvitation, AdminMember } from "@/lib/projects/admin";
 import type { MemberRole } from "@/lib/auth-roles";
 import { z } from "zod";
+import { SectionHeader } from "@/app/p/[projectId]/admin/section-header";
 
 const subscribeNothing = () => () => {};
 
@@ -117,19 +118,18 @@ export function MembersSection({
   });
 
   return (
-    <section aria-labelledby="members-h" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <h2 id="members-h" className="text-xl font-semibold leading-[1.4]">
-          멤버·초대
-        </h2>
-        <p className="max-w-prose text-sm leading-[1.75] text-muted-text">역할을 바꾸거나 이메일로 초대 링크를 만들어요.</p>
-      </div>
-      <ul aria-label="멤버 목록" className="divide-y divide-line rounded-[14px] border border-line bg-surface">
-        {members.map((m) => (
-          <MemberRow key={`${m.userId}:${m.role}`} projectId={projectId} m={m} self={m.userId === currentUserId} />
-        ))}
-      </ul>
+    <>
+      <section aria-labelledby="sec-members" id="members" className="scroll-mt-24">
+        <SectionHeader level="h3" id="sec-members" title="멤버" description="역할을 바꾸거나 프로젝트에서 제외해요." />
+        <ul aria-label="멤버 목록" className="divide-y divide-line rounded-[14px] border border-line bg-surface">
+          {members.map((m) => (
+            <MemberRow key={`${m.userId}:${m.role}`} projectId={projectId} m={m} self={m.userId === currentUserId} />
+          ))}
+        </ul>
+      </section>
 
+      <section aria-labelledby="sec-invites" id="invites" className="flex scroll-mt-24 flex-col gap-4">
+        <SectionHeader level="h3" id="sec-invites" title="초대" description="이메일과 역할을 정하면 초대 링크를 만들어요." />
       <form noValidate onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-[14px] border border-line bg-surface p-4" aria-label="멤버 초대">
         <div className="flex min-w-[240px] flex-1 flex-col gap-2">
           <Label htmlFor="invite-email">초대할 이메일</Label>
@@ -159,7 +159,7 @@ export function MembersSection({
 
       {invitations.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">대기 중인 초대</h3>
+          <h4 className="text-sm font-medium">대기 중인 초대</h4>
           <ul aria-label="대기 중인 초대" className="divide-y divide-line rounded-[14px] border border-line bg-surface">
             {invitations.map((i) => (
               <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -198,6 +198,7 @@ export function MembersSection({
           <p className="text-xs text-faint">메일은 보내지 않아요. 링크를 직접 전달해 주세요. 7일 동안 유효해요.</p>
         </div>
       )}
-    </section>
+      </section>
+    </>
   );
 }

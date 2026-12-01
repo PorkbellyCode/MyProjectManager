@@ -3,14 +3,13 @@
 import { useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useParams, usePathname } from "next/navigation";
-import { Bot, BookOpenText, Loader2, Settings2, Users, UsersRound } from "lucide-react";
+import { Bot, BookOpenText, Loader2, Settings2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const ADMIN_SECTIONS = [
   { key: "domain", label: "도메인 지식", icon: BookOpenText },
   { key: "agents", label: "에이전트", icon: Bot },
-  { key: "members", label: "멤버·초대", icon: Users },
-  { key: "groups", label: "그룹", icon: UsersRound },
+  { key: "members", label: "멤버와 그룹", icon: Users },
   { key: "settings", label: "프로젝트 설정", icon: Settings2 },
 ] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]["key"];

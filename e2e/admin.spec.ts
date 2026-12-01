@@ -71,7 +71,7 @@ test("② 리드가 지시사항을 고쳐 저장하면 현재 v2가 되고 카�
 test("③ 그룹 '프론트'를 만들고 개발자를 지정하면 새 티켓의 대상 선택에 보인다", async ({ page }) => {
   const seed = readSeed();
   await login(page, "lead");
-  await page.goto(`/p/${seed.claudeProject.id}/admin/groups`);
+  await page.goto(`/p/${seed.claudeProject.id}/admin/members`);
   const form = page.getByRole("form", { name: "새 그룹" });
   await form.getByLabel("그룹 이름").fill("프론트");
   await form.getByLabel("담당 범위").fill("화면과 입력");
@@ -103,7 +103,7 @@ test("④ 이메일로 초대하면 다른 브라우저로 가입해 요청자�
   await expect(page.getByTestId("token-status")).toHaveText("없음");
 
   // 멤버·초대 섹션으로 옮긴다. 내 행은 (나)로 표시되고 역할 변경·제외가 막혀 있다.
-  await page.getByRole("navigation", { name: "관리자 메뉴" }).getByRole("link", { name: "멤버·초대" }).click();
+  await page.getByRole("navigation", { name: "관리자 메뉴" }).getByRole("link", { name: "멤버와 그룹" }).click();
   await page.waitForURL(/\/admin\/members$/);
   const me = page.locator(`[data-member="${seed.lead.email}"]`);
   await expect(me).toContainText("(나)");
@@ -137,6 +137,8 @@ test("④ 이메일로 초대하면 다른 브라우저로 가입해 요청자�
   await role.selectOption("developer");
   await expect(page.getByText("역할을 바꿨어요.")).toBeVisible({ timeout: 15_000 });
   await expect(role).toHaveValue("developer");
+  // 같은 화면의 그룹 카드도 새로고침 없이 맞게 바뀐다: 개발자가 되면 그룹원 후보에 나타난다.
+  await expect(page.getByRole("region", { name: "그룹 프론트" }).getByLabel(/신입요청/)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("신입요청 역할")).toHaveValue("developer");
 
@@ -157,17 +159,28 @@ test("⑥ 관리자는 왼쪽 메뉴로 섹션을 나눠 보고, 예전 ?tab= �
   await page.goto(`/p/${seed.claudeProject.id}/admin`);
   await page.waitForURL(/\/admin\/domain$/);
   const menu = page.getByRole("navigation", { name: "관리자 메뉴" });
-  await expect(menu.getByRole("link")).toHaveText(["도메인 지식", "에이전트", "멤버·초대", "그룹", "프로젝트 설정"]);
+  await expect(menu.getByRole("link")).toHaveText(["도메인 지식", "에이전트", "멤버와 그룹", "프로젝트 설정"]);
   await expect(menu.getByRole("link", { name: "도메인 지식" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "도메인 지식", level: 2 })).toBeVisible();
 
-  // 섹션은 자기 데이터만 그린다: 그룹 화면에는 멤버 초대 폼이 없다.
-  await menu.getByRole("link", { name: "그룹" }).click();
-  await page.waitForURL(/\/admin\/groups$/);
-  await expect(page.getByRole("heading", { name: "그룹", level: 2 })).toBeVisible();
-  await expect(page.getByRole("form", { name: "멤버 초대" })).toHaveCount(0);
-  await expect(menu.getByRole("link", { name: "그룹" })).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveTitle("그룹 · 관리자 · MyProjectManager");
+  // 멤버·초대·그룹은 한 화면: 소제목 셋과 이동 링크가 있다.
+  await menu.getByRole("link", { name: "멤버와 그룹" }).click();
+  await page.waitForURL(/\/admin\/members$/);
+  await expect(page.getByRole("heading", { name: "멤버와 그룹", level: 2 })).toBeVisible();
+  for (const h of ["멤버", "초대", "그룹"]) await expect(page.getByRole("heading", { name: h, level: 3, exact: true })).toBeVisible();
+  await expect(page.getByRole("form", { name: "멤버 초대" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "새 그룹" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "이 화면 안 이동" }).getByRole("link")).toHaveText(["멤버", "초대", "그룹"]);
+  await expect(menu.getByRole("link", { name: "멤버와 그룹" })).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveTitle("멤버와 그룹 · 관리자 · MyProjectManager");
+
+  // 예전 /admin/groups 주소는 같은 화면의 그룹 묶음으로 영구 이동한다.
+  const moved = await page.request.get(`/p/${seed.claudeProject.id}/admin/groups`, { maxRedirects: 0 });
+  expect(moved.status()).toBe(308);
+  expect(moved.headers()["location"]).toBe(`/p/${seed.claudeProject.id}/admin/members#groups`);
+  await page.goto(`/p/${seed.claudeProject.id}/admin/groups`);
+  await page.waitForURL(/\/admin\/members#groups$/);
+  await expect(page.getByRole("heading", { name: "그룹", level: 3, exact: true })).toBeVisible();
 
   await page.goto(`/p/${seed.claudeProject.id}/admin?tab=settings`);
   await page.waitForURL(/\/admin\/members$/);
