@@ -51,7 +51,6 @@ describe("관리자 액션별 필요 권한(고정 표)", () => {
       createGroup: "members.manage",
       updateGroup: "members.manage",
       deleteGroup: "members.manage",
-      setGroupMembers: "members.manage",
       setGroupMembership: "members.manage",
       changeMemberRole: "lead",
       setPermission: "lead",
