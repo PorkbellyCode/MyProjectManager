@@ -12,6 +12,9 @@ const SOURCE_COPY: Record<string, string> = {
 const AI_COPY: Record<string, string> = {
   missing_key: "AI API 키가 없어요",
   rejected: "AI 키가 거절됐어요",
+  billing: "AI 제공자 계정의 크레딧이 부족하거나 결제에 문제가 있어요. 제공자 콘솔을 확인해 주세요",
+  rate_limited: "AI 요청 한도를 넘었어요. 잠시 뒤에 다시 분석해 주세요",
+  overloaded: "AI 제공자가 혼잡해요. 잠시 뒤에 다시 분석해 주세요",
   timeout: "AI 분석 시간이 초과됐어요",
   unknown: "AI 분석 중 문제가 생겼어요",
 };
