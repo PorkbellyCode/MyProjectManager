@@ -6,10 +6,10 @@ import { Pool } from "pg";
 import * as schema from "@/lib/db/schema";
 import type { Db } from "@/lib/db";
 import { createAuth } from "@/lib/auth";
-import { ensureDefaultProfiles } from "@/lib/agents/profiles";
+import { ensureDefaultProfiles, getActiveProfile } from "@/lib/agents/profiles";
 import { insertAiKeyUnchecked } from "@/lib/ai/keys";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
-import { ticketEvents, ticketSummaries } from "@/lib/db/schema";
+import { aiJudgments, ticketEvents, ticketSummaries } from "@/lib/db/schema";
 import type { Target } from "@/lib/tickets/targets";
 import type { Urgency } from "@/lib/db/schema/tickets";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
@@ -140,6 +140,8 @@ export async function seedTicket(input: {
   target: Target;
   urgency?: Urgency;
   recommend?: { target: Exclude<Target, null>; reason: string };
+  /** 정리본을 만든 summarizer 판단 기록도 남긴다(AI 검토 결과 평가 대상이 된다). */
+  judged?: boolean;
 }): Promise<{ id: string; number: number; title: string }> {
   const seed = readSeed();
   const pool = new Pool({ connectionString: E2E_DATABASE_URL, max: 2 });
@@ -166,6 +168,20 @@ export async function seedTicket(input: {
       data: { fillRate: 0.4 },
       generatedFrom: "original_only",
     });
+    if (input.judged) {
+      const profile = await getActiveProfile(db, seed.demoProject.id, "summarizer");
+      await db.insert(aiJudgments).values({
+        ticketId: d.id,
+        projectId: seed.demoProject.id,
+        role: "summarizer",
+        profileVersionId: profile.versionId,
+        input: {},
+        output: {},
+        evidence: [],
+        steps: [],
+        status: "ok",
+      });
+    }
     if (input.recommend) {
       await db.insert(ticketEvents).values({
         ticketId: d.id,

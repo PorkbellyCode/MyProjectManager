@@ -2,16 +2,33 @@ import { AiIcon } from "@/components/review/ai-icon";
 import { aiScopeStyle, providerName } from "@/components/review/ai-frame";
 import type { SummaryView } from "@/lib/tickets/detail";
 import { cn } from "@/lib/utils";
+import type { SummaryFeedback } from "@/lib/feedback/service";
 import { MarkdownView } from "./markdown";
+import { SummaryFeedbackBar } from "./summary-feedback";
 
 /** AI 검토 결과 마크다운의 "> 인터뷰 없이 제출됨" 줄은 위의 표시와 겹치므로 화면에서만 뺀다(저장된 글은 그대로). */
 const withoutOriginOnlyNote = (md: string) => md.replace(/\n*^> 인터뷰 없이 제출됨$\n*/m, "\n\n").trim();
 
 /**
  * AI 검토 결과(상세 맨 위). 인터뷰 없이 만든 결과는 "인터뷰 없이 제출됨" 표시가 붙는다.
+ * 아래에 평가(👍/👎)가 붙는다(평가할 수 없는 결과면 숨김).
  * AI가 만든 글이라 사람이 고치지 않는다(예전에 고친 결과는 "요청자가 고침" 표시와 함께 그대로 보인다). 아직 만들어지는 중이면 자리표시를 보인다.
  */
-export function SummaryPanel({ summary, provider, pending: generating }: { summary: SummaryView | null; provider: string | null; pending: boolean }) {
+export function SummaryPanel({
+  summary,
+  provider,
+  pending: generating,
+  feedback,
+  projectId,
+  ticketId,
+}: {
+  summary: SummaryView | null;
+  provider: string | null;
+  pending: boolean;
+  feedback: SummaryFeedback;
+  projectId: string;
+  ticketId: string;
+}) {
   const edited = !!summary?.editedAt;
   const name = providerName(provider);
 
@@ -43,6 +60,10 @@ export function SummaryPanel({ summary, provider, pending: generating }: { summa
         </p>
       ) : (
         <MarkdownView source={summary.generatedFrom === "original_only" ? withoutOriginOnlyNote(summary.markdown) : summary.markdown} className="mpm-summary" />
+      )}
+
+      {summary && feedback.judgmentId && (
+        <SummaryFeedbackBar key={feedback.judgmentId} projectId={projectId} ticketId={ticketId} initial={feedback} />
       )}
     </section>
   );

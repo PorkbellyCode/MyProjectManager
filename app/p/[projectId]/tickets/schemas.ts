@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { FEEDBACK_RATINGS, FEEDBACK_REASONS, NOTE_MAX } from "@/lib/feedback/constants";
+import type { SummaryFeedback } from "@/lib/feedback/service";
 import { MAX_LINKED_REFS, normalizeLinkedRef } from "@/lib/tickets/linked-refs";
 
 /** 요청자 화면 액션의 입력 스키마. 서버 액션(검증)과 클라이언트 폼(react-hook-form)이 같이 쓴다. */
@@ -124,3 +126,11 @@ export const addCommentSchema = z.object({
 
 /** 회수 사유 선택지(요청자). "직접 입력"이면 note에 적는다. */
 export const WITHDRAW_REASONS = ["내 실수였어요", "더 이상 필요 없어요"] as const;
+
+/** AI 검토 결과 평가. 👍이면 이유·메모는 서버가 비운다. */
+export const rateSummarySchema = z.object({
+  rating: z.enum(FEEDBACK_RATINGS),
+  reason: z.enum(FEEDBACK_REASONS).nullish(),
+  note: z.string().trim().max(NOTE_MAX, `메모는 ${NOTE_MAX}자까지 적을 수 있어요.`).nullish(),
+});
+export type FeedbackResult = { ok: true; feedback: SummaryFeedback } | Extract<ActionResult, { ok: false }>;

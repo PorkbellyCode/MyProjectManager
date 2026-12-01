@@ -71,6 +71,13 @@
       "when": 1796001427424,
       "tag": "0009_smiling_black_bolt",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796085437939,
+      "tag": "0010_curved_gabe_jones",
+      "breakpoints": true
     }
   ]
 }
