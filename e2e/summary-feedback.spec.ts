@@ -78,3 +78,15 @@ test("평가: 👍 → 취소, 👎 + 이유 + 메모 보내기, 다른 사용�
   await req.ctx.close();
   await dev.ctx.close();
 });
+
+test("다시 검토가 실패로 끝나면 이전 결과 위에 실패 안내가 보인다", async ({ browser }) => {
+  const seed = readSeed();
+  const t = await seedTicket({ title: "다시 검토 실패 시험용 티켓이에요", target: { kind: "group", groupId: seed.groups.frontend.id }, failedAfter: true });
+  const req = await as(browser, "req");
+  await req.page.goto(detail(t.id));
+  const alert = summary(req.page).getByRole("alert");
+  await expect(alert).toContainText("AI 다시 검토에 실패했어요");
+  await expect(alert).toContainText("AI 응답 시간이 초과됐어요.");
+  await expect(alert).toContainText("아래는 이전 결과예요.");
+  await req.ctx.close();
+});
