@@ -39,7 +39,6 @@ export const updateGroupSchema = groupFormSchema
   .extend({ groupId: uuid })
   .transform((v) => ({ ...v, repoTags: parseTags(v.repoTags) }));
 export const deleteGroupSchema = z.object({ groupId: uuid });
-export const setGroupMembersSchema = z.object({ groupId: uuid, userIds: z.array(id).max(200) });
 /** 멤버 한 명을 그룹 하나에 넣거나 뺀다(멤버 표의 그룹 칩·그룹 카드의 그룹원 편집). */
 export const setGroupMembershipSchema = z.object({ groupId: uuid, userId: id, on: z.boolean() });
 export const setPermissionSchema = z.object({

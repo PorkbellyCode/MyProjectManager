@@ -16,7 +16,6 @@ export const ADMIN_ACTION_NEED = {
   createGroup: "members.manage",
   updateGroup: "members.manage",
   deleteGroup: "members.manage",
-  setGroupMembers: "members.manage",
   setGroupMembership: "members.manage",
   changeMemberRole: "lead",
   setPermission: "lead",

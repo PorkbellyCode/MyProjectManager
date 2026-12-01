@@ -10,7 +10,7 @@ import { ForbiddenError, getMembership } from "@/lib/access";
 import { ADMIN_ACTION_NEED, assertCanInviteRole, requireAdminAccess, type AdminNeed } from "@/lib/projects/admin-access";
 import { AgentProfileRuleError, updateAgentProfile } from "@/lib/agents/update-profile";
 import { updateOverviewTags } from "@/lib/agents/repo-analyst";
-import { deleteGroup, setGroupMembers, setGroupMembership, updateGroup, upsertGroup } from "@/lib/groups/service";
+import { deleteGroup, setGroupMembership, updateGroup, upsertGroup } from "@/lib/groups/service";
 import { setPermission } from "@/lib/permissions";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import type { MemberRole } from "@/lib/auth-roles";
@@ -44,7 +44,6 @@ import {
   saveAiKeySchema,
   saveProfileSchema,
   setAccentSchema,
-  setGroupMembersSchema,
   setGroupMembershipSchema,
   setPermissionSchema,
   setProviderSchema,
@@ -170,14 +169,6 @@ export async function deleteGroupAction(projectId: string, input: unknown): Prom
     const d = parse(deleteGroupSchema, input);
     await groupIn(projectId, d.groupId);
     await deleteGroup(db, d.groupId, lead.userId);
-  });
-}
-
-export async function setGroupMembersAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, ADMIN_ACTION_NEED.setGroupMembers, async () => {
-    const d = parse(setGroupMembersSchema, input);
-    await groupIn(projectId, d.groupId);
-    await setGroupMembers(db, d.groupId, d.userIds);
   });
 }
 
