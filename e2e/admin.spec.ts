@@ -175,7 +175,15 @@ test("⑥ 관리자는 왼쪽 메뉴로 섹션을 나눠 보고, 예전 ?tab= �
   for (const h of ["멤버", "초대", "그룹"]) await expect(page.getByRole("heading", { name: h, level: 3, exact: true })).toBeVisible();
   await expect(page.getByRole("form", { name: "멤버 초대" })).toBeVisible();
   await expect(page.getByRole("form", { name: "새 그룹" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "이 화면 안 이동" }).getByRole("link")).toHaveText(["멤버", "초대", "그룹"]);
+  // 넓은 화면: 머리의 이동 링크 줄은 숨고, 왼쪽 메뉴에 하위 항목이 펼쳐진다.
+  await expect(page.getByRole("navigation", { name: "이 화면 안 이동" })).toBeHidden();
+  const sub = menu.getByRole("list", { name: "멤버와 그룹 하위 항목" });
+  await expect(sub.getByRole("link")).toHaveText(["멤버", "초대", "그룹"]);
+  await expect(sub.getByRole("link", { name: "멤버", exact: true })).toHaveAttribute("aria-current", "location");
+  await sub.getByRole("link", { name: "그룹", exact: true }).click();
+  await page.waitForURL(/\/admin\/members#groups$/);
+  await expect(page.getByRole("heading", { name: "그룹", level: 3, exact: true })).toBeInViewport();
+  await expect(sub.getByRole("link", { name: "그룹", exact: true })).toHaveAttribute("aria-current", "location");
   await expect(menu.getByRole("link", { name: "멤버와 그룹" })).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveTitle("멤버와 그룹 · 관리자 · MyProjectManager");
 
@@ -197,6 +205,10 @@ test("⑥ 관리자는 왼쪽 메뉴로 섹션을 나눠 보고, 예전 ?tab= �
   await page.goto(`/p/${seed.claudeProject.id}/admin/domain`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // 좁은 화면의 멤버와 그룹: 하위 항목 대신 머리의 이동 링크 줄을 쓴다.
+  await page.goto(`/p/${seed.claudeProject.id}/admin/members`);
+  await expect(page.getByRole("navigation", { name: "이 화면 안 이동" }).getByRole("link")).toHaveText(["멤버", "초대", "그룹"]);
+  await expect(page.getByRole("list", { name: "멤버와 그룹 하위 항목" })).toBeHidden();
 });
 
 test("⑤ 요청자는 /admin이 403이고 /repo는 열리지만 '다시 분석'은 없다", async ({ page }) => {
