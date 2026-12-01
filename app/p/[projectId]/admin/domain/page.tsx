@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { getAdminDocs } from "@/lib/projects/admin";
-import { requireLeadPage } from "@/lib/projects/admin-page";
+import { requireAdminPage } from "@/lib/projects/admin-page";
 import { SectionSkeleton } from "../section-skeleton";
 import { DomainPanel } from "@/components/admin/domain-panel";
 import { SectionHeader } from "../section-header";
@@ -17,7 +17,7 @@ export default function DomainSection({ params }: PageProps<"/p/[projectId]/admi
 }
 
 async function DomainSectionBody({ params }: { params: PageProps<"/p/[projectId]/admin/domain">["params"] }) {
-  const { projectId } = await requireLeadPage(params);
+  const { projectId } = await requireAdminPage(params, "domain.edit");
   const docs = await getAdminDocs(db, projectId);
   return (
     <section aria-labelledby="sec-domain">

@@ -230,6 +230,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
           groups={d.groups}
           refs={d.refs}
           viewerRole={d.viewer.role}
+          canManageAgents={d.viewer.canManageAgents}
           traceBase={staff ? traceBase : null}
         />
 

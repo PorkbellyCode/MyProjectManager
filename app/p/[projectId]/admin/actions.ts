@@ -6,11 +6,13 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { groups, repoSnapshots } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/auth";
-import { ForbiddenError, getMembership, requireMember } from "@/lib/access";
+import { ForbiddenError, getMembership } from "@/lib/access";
+import { ADMIN_ACTION_NEED, assertCanInviteRole, requireAdminAccess, type AdminNeed } from "@/lib/projects/admin-access";
 import { AgentProfileRuleError, updateAgentProfile } from "@/lib/agents/update-profile";
 import { updateOverviewTags } from "@/lib/agents/repo-analyst";
 import { deleteGroup, setGroupMembers, updateGroup, upsertGroup } from "@/lib/groups/service";
 import { InvalidTargetError } from "@/lib/tickets/targets";
+import type { MemberRole } from "@/lib/auth-roles";
 import { isUuid } from "@/lib/tickets/detail";
 import { kickJobs } from "@/lib/jobs/queue";
 import { AiKeyRuleError, deleteAiKey, saveAiKey, type AiKeySummary } from "@/lib/ai/keys";
@@ -51,8 +53,8 @@ import {
 } from "./schemas";
 
 /**
- * 관리자(리드 전용) 서버 액션. 모두 세션 → 멤버십 → 리드 확인(requireMember)을 거치고, 입력은 zod로 검사한다.
- * 비멤버는 not_found(404와 같게), 리드가 아니면 forbidden.
+ * 관리자 서버 액션. 모두 세션 → 멤버십 → 액션별 필요 권한(ADMIN_ACTION_NEED: 권한 하나 또는 리드)을 거치고, 입력은 zod로 검사한다.
+ * 비멤버는 not_found(404와 같게), 권한이 없으면 forbidden.
  */
 
 class InputError extends Error {}
@@ -78,17 +80,20 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   return r.data;
 }
 
-async function leadFor(projectId: string): Promise<{ userId: string }> {
+type Actor = { userId: string; role: MemberRole };
+
+/** 세션 → 멤버십 → 필요한 권한(또는 리드)을 매번 DB에서 다시 확인한다. */
+async function actorFor(projectId: string, need: AdminNeed): Promise<Actor> {
   const u = await getSessionUser();
   if (!u) throw new ForbiddenError("로그인이 필요해요.");
   if (!isUuid(projectId) || !(await getMembership(db, projectId, u.id))) throw new NotMember();
-  await requireMember(db, projectId, u.id, ["lead"]);
-  return { userId: u.id };
+  const access = await requireAdminAccess(db, projectId, u.id, need);
+  return { userId: u.id, role: access.role };
 }
 
-async function run(projectId: string, fn: (lead: { userId: string }) => Promise<unknown>): Promise<ActionResult> {
+async function run(projectId: string, need: AdminNeed, fn: (actor: Actor) => Promise<unknown>): Promise<ActionResult> {
   try {
-    await fn(await leadFor(projectId));
+    await fn(await actorFor(projectId, need));
   } catch (e) {
     return fail(e);
   }
@@ -103,20 +108,21 @@ async function groupIn(projectId: string, groupId: string) {
 
 // ---------- 멤버·초대 ----------
 export async function inviteMemberAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.inviteMember, async (lead) => {
     const d = parse(inviteSchema, input);
+    assertCanInviteRole(lead.role, d.role);
     await inviteMember(db, { projectId, email: d.email, role: d.role, inviterId: lead.userId });
   });
 }
 
 export async function cancelInvitationAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.cancelInvitation, async () => {
     await cancelInvitation(db, projectId, parse(cancelInviteSchema, input).invitationId);
   });
 }
 
 export async function changeMemberRoleAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.changeMemberRole, async (lead) => {
     const d = parse(changeRoleSchema, input);
     if (d.userId === lead.userId) throw new InputError("내 역할은 다른 리드가 바꿀 수 있어요.");
     await changeMemberRole(db, { projectId, userId: d.userId, role: d.role });
@@ -124,7 +130,7 @@ export async function changeMemberRoleAction(projectId: string, input: unknown):
 }
 
 export async function removeMemberAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.removeMember, async (lead) => {
     const userId = parse(removeMemberSchema, input).userId;
     if (userId === lead.userId) throw new InputError("나를 프로젝트에서 제외할 수는 없어요.");
     await removeMember(db, { projectId, userId });
@@ -133,14 +139,14 @@ export async function removeMemberAction(projectId: string, input: unknown): Pro
 
 // ---------- 그룹 ----------
 export async function createGroupAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.createGroup, async () => {
     const d = parse(createGroupSchema, input);
     await upsertGroup(db, { projectId, name: d.name, scopeDescription: d.scopeDescription, repoTags: d.repoTags });
   });
 }
 
 export async function updateGroupAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.updateGroup, async () => {
     const d = parse(updateGroupSchema, input);
     await groupIn(projectId, d.groupId);
     await updateGroup(db, { projectId, groupId: d.groupId, name: d.name, scopeDescription: d.scopeDescription, repoTags: d.repoTags });
@@ -148,7 +154,7 @@ export async function updateGroupAction(projectId: string, input: unknown): Prom
 }
 
 export async function deleteGroupAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.deleteGroup, async (lead) => {
     const d = parse(deleteGroupSchema, input);
     await groupIn(projectId, d.groupId);
     await deleteGroup(db, d.groupId, lead.userId);
@@ -156,7 +162,7 @@ export async function deleteGroupAction(projectId: string, input: unknown): Prom
 }
 
 export async function setGroupMembersAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.setGroupMembers, async () => {
     const d = parse(setGroupMembersSchema, input);
     await groupIn(projectId, d.groupId);
     await setGroupMembers(db, d.groupId, d.userIds);
@@ -165,20 +171,20 @@ export async function setGroupMembersAction(projectId: string, input: unknown): 
 
 // ---------- 설정 ----------
 export async function setDefaultProviderAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.setDefaultProvider, async () => {
     await setDefaultProvider(db, projectId, parse(setProviderSchema, input).provider);
   });
 }
 
 export async function setAccentDefaultAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.setAccentDefault, async () => {
     await setAccentDefault(db, projectId, parse(setAccentSchema, input).hex);
   });
 }
 
 /** 공개 여부와 토큰. 토큰은 저장만 하고 돌려주지 않는다(private+null이면 기존 토큰 유지). */
 export async function setRepoAccessAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.setRepoAccess, async () => {
     await setRepoAccess(db, projectId, parse(repoAccessSchema, input));
   });
 }
@@ -187,7 +193,7 @@ export async function setRepoAccessAction(projectId: string, input: unknown): Pr
 export async function saveAiKeyAction(projectId: string, input: unknown): Promise<DataResult<AiKeySummary>> {
   let summary: AiKeySummary;
   try {
-    const lead = await leadFor(projectId);
+    const lead = await actorFor(projectId, ADMIN_ACTION_NEED.saveAiKey);
     const d = parse(saveAiKeySchema, input);
     summary = await saveAiKey(db, { projectId, provider: d.provider, key: d.key, actorId: lead.userId });
   } catch (e) {
@@ -202,28 +208,28 @@ export async function saveAiKeyAction(projectId: string, input: unknown): Promis
 }
 
 export async function deleteAiKeyAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.deleteAiKey, async () => {
     await deleteAiKey(db, projectId, parse(deleteAiKeySchema, input).provider);
   });
 }
 
 // ---------- 도메인 지식·에이전트 ----------
 export async function upsertDomainDocAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.upsertDomainDoc, async (lead) => {
     const d = parse(upsertDocSchema, input);
     await upsertDomainDoc(db, { projectId, title: d.title, body: d.body, editorId: lead.userId });
   });
 }
 
 export async function deleteDomainDocAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.deleteDomainDoc, async () => {
     await deleteDomainDoc(db, projectId, parse(deleteDocSchema, input).docId);
   });
 }
 
 /** 지시사항·모델을 새 버전 1개로 저장한다. 도구·단계 수는 현재 값을 잇고, 바뀐 게 없으면 버전을 만들지 않는다. */
 export async function saveAgentProfileAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async (lead) => {
+  return run(projectId, ADMIN_ACTION_NEED.saveAgentProfile, async (lead) => {
     const d = parse(saveProfileSchema, input);
     await updateAgentProfile(db, { projectId, role: d.role, instructions: d.instructions, modelId: d.modelId, editorId: lead.userId });
   });
@@ -231,7 +237,7 @@ export async function saveAgentProfileAction(projectId: string, input: unknown):
 
 // ---------- 레포 ----------
 export async function reanalyzeRepoAction(projectId: string): Promise<ActionResult> {
-  const res = await run(projectId, async () => {
+  const res = await run(projectId, ADMIN_ACTION_NEED.reanalyzeRepo, async () => {
     await requestReanalysis(db, projectId);
   });
   if (res.ok) kickJobs();
@@ -240,7 +246,7 @@ export async function reanalyzeRepoAction(projectId: string): Promise<ActionResu
 
 /** 모듈·화면·API 한 항목의 그룹 태그를 바꾼다. 스냅샷은 이 프로젝트의 것이어야 하고, 그룹은 서비스가 다시 검사한다. */
 export async function updateOverviewTagsAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, async () => {
+  return run(projectId, ADMIN_ACTION_NEED.updateOverviewTags, async () => {
     const d = parse(updateTagsSchema, input);
     const [snap] = await db.select({ projectId: repoSnapshots.projectId }).from(repoSnapshots).where(eq(repoSnapshots.id, d.snapshotId));
     if (!snap || snap.projectId !== projectId) throw new InputError("분석 결과를 찾을 수 없어요.");

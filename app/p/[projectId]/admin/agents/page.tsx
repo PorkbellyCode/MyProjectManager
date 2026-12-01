@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { listAiKeys } from "@/lib/ai/keys";
 import { getAdminAgents } from "@/lib/projects/admin";
-import { requireLeadPage } from "@/lib/projects/admin-page";
+import { requireAdminPage } from "@/lib/projects/admin-page";
 import { SectionSkeleton } from "../section-skeleton";
 import { AgentsPanel } from "@/components/admin/agents-panel";
 import { SectionHeader } from "../section-header";
@@ -18,7 +18,7 @@ export default function AgentsSection({ params }: PageProps<"/p/[projectId]/admi
 }
 
 async function AgentsSectionBody({ params }: { params: PageProps<"/p/[projectId]/admin/agents">["params"] }) {
-  const { projectId } = await requireLeadPage(params);
+  const { projectId } = await requireAdminPage(params, "agents.manage");
   const [agents, keys] = await Promise.all([getAdminAgents(db, projectId), listAiKeys(db, projectId)]);
   return (
     <section aria-labelledby="sec-agents">

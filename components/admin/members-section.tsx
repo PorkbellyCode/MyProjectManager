@@ -29,7 +29,7 @@ const ROLES: MemberRole[] = ["requester", "developer", "lead"];
 export const selectClass =
   "h-9 rounded-lg border border-line bg-surface px-2.5 text-sm outline-none pointer-coarse:h-11 focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50";
 
-function MemberRow({ projectId, m, self }: { projectId: string; m: AdminMember; self: boolean }) {
+function MemberRow({ projectId, m, self, isLead }: { projectId: string; m: AdminMember; self: boolean; isLead: boolean }) {
   const { execute, pending, error } = useTicketAction();
   // 고른 값은 액션이 도는 동안 그대로 보여주고, 실패했을 때만 서버 값으로 되돌린다.
   const [value, setValue] = useState<MemberRole>(m.role);
@@ -52,7 +52,8 @@ function MemberRow({ projectId, m, self }: { projectId: string; m: AdminMember; 
           </p>
         )}
       </div>
-      <select
+      {!isLead && <span className="text-sm text-muted-text">{ROLE_LABEL[m.role]}</span>}
+      {isLead && <select
         aria-label={`${m.name} 역할`}
         value={value}
         disabled={pending || self}
@@ -73,8 +74,8 @@ function MemberRow({ projectId, m, self }: { projectId: string; m: AdminMember; 
             {ROLE_LABEL[r]}
           </option>
         ))}
-      </select>
-      <Button
+      </select>}
+      {isLead && <Button
         type="button"
         variant="outline"
         size="sm"
@@ -89,7 +90,7 @@ function MemberRow({ projectId, m, self }: { projectId: string; m: AdminMember; 
       >
         <UserMinus aria-hidden="true" />
         <span className="max-sm:sr-only">프로젝트에서 제외</span>
-      </Button>
+      </Button>}
     </li>
   );
 }
@@ -101,11 +102,14 @@ export function MembersSection({
   members,
   invitations,
   currentUserId,
+  isLead,
 }: {
   projectId: string;
   members: AdminMember[];
   invitations: AdminInvitation[];
   currentUserId: string;
+  /** 역할 변경·멤버 제외·리드 초대는 리드 전용이라 리드에게만 보인다(서버도 다시 막는다). */
+  isLead: boolean;
 }) {
   const { execute, pending, error } = useTicketAction();
   const cancel = useTicketAction();
@@ -120,10 +124,10 @@ export function MembersSection({
   return (
     <>
       <section aria-labelledby="sec-members" id="members" className="scroll-mt-24">
-        <SectionHeader level="h3" id="sec-members" title="멤버" description="역할을 바꾸거나 프로젝트에서 제외해요." />
+        <SectionHeader level="h3" id="sec-members" title="멤버" description={isLead ? "역할을 바꾸거나 프로젝트에서 제외해요." : "이 프로젝트의 멤버예요."} />
         <ul aria-label="멤버 목록" className="divide-y divide-line rounded-[14px] border border-line bg-surface">
           {members.map((m) => (
-            <MemberRow key={`${m.userId}:${m.role}`} projectId={projectId} m={m} self={m.userId === currentUserId} />
+            <MemberRow key={`${m.userId}:${m.role}`} projectId={projectId} m={m} self={m.userId === currentUserId} isLead={isLead} />
           ))}
         </ul>
       </section>
@@ -139,7 +143,7 @@ export function MembersSection({
         <div className="flex flex-col gap-2">
           <Label htmlFor="invite-role">역할</Label>
           <select id="invite-role" className={`${selectClass} h-10`} {...form.register("role")}>
-            {ROLES.map((r) => (
+            {ROLES.filter((r) => isLead || r !== "lead").map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABEL[r]}
               </option>

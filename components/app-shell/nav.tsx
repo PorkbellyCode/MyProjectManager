@@ -3,26 +3,25 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import type { MemberRole } from "@/lib/auth-roles";
 
 export type NavItem = { href: string; label: string; match: string };
 
-/** 프로젝트 메뉴. 관리자는 리드에게만 보인다. */
-export function navItems(projectId: string, role: MemberRole): NavItem[] {
+/** 프로젝트 메뉴. 관리자는 리드이거나 관리자 화면 권한이 하나 이상인 멤버에게만 보인다(서버가 계산해 넘긴다). */
+export function navItems(projectId: string, showAdmin: boolean): NavItem[] {
   const base = `/p/${projectId}`;
   const items: NavItem[] = [
     { href: `${base}/tickets`, label: "티켓", match: `${base}/tickets` },
     { href: `${base}/repo`, label: "레포", match: `${base}/repo` },
   ];
-  if (role === "lead") items.push({ href: `${base}/admin`, label: "관리자", match: `${base}/admin` });
+  if (showAdmin) items.push({ href: `${base}/admin`, label: "관리자", match: `${base}/admin` });
   return items;
 }
 
-export function Nav({ projectId, role }: { projectId: string; role: MemberRole }) {
+export function Nav({ projectId, showAdmin }: { projectId: string; showAdmin: boolean }) {
   const pathname = usePathname();
   return (
     <nav aria-label="프로젝트 메뉴" className="flex items-center gap-1">
-      {navItems(projectId, role).map((item) => {
+      {navItems(projectId, showAdmin).map((item) => {
         const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
         return (
           <Link

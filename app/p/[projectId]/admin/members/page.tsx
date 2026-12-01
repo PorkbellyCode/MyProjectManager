@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { getAdminGroups, getAdminInvitations, getAdminMembers } from "@/lib/projects/admin";
-import { requireLeadPage } from "@/lib/projects/admin-page";
+import { requireAdminPage } from "@/lib/projects/admin-page";
 import { SectionSkeleton } from "../section-skeleton";
 import { SectionHeader } from "../section-header";
 import { MembersSection } from "@/components/admin/members-section";
@@ -25,7 +25,7 @@ const JUMPS = [
 
 /** 멤버·초대·그룹을 한 화면에. 그룹원 선택과 멤버 목록이 같은 데이터라 액션 뒤 refresh 한 번으로 둘 다 맞게 보인다. */
 async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/admin/members">["params"] }) {
-  const { projectId, userId } = await requireLeadPage(params);
+  const { projectId, userId, access } = await requireAdminPage(params, "members.manage");
   const [members, invitations, groups] = await Promise.all([
     getAdminMembers(db, projectId),
     getAdminInvitations(db, projectId),
@@ -43,7 +43,7 @@ async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/a
           ))}
         </nav>
       </div>
-      <MembersSection projectId={projectId} members={members} invitations={invitations} currentUserId={userId} />
+      <MembersSection projectId={projectId} members={members} invitations={invitations} currentUserId={userId} isLead={access.isLead} />
       <GroupsSection projectId={projectId} groups={groups} members={members} />
     </div>
   );

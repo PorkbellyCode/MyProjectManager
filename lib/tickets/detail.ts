@@ -7,6 +7,7 @@ import type { ReviewTurnKind, SummaryOrigin } from "@/lib/db/schema/review";
 import type { CloseReason } from "@/lib/db/schema/tickets";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
 import { getMembership } from "@/lib/access";
+import { can, getPermissions } from "@/lib/permissions";
 import { availableActions, applyAction, type ActionType, type ActorCtx } from "./state-machine";
 import { getActorCtx, type Ticket } from "./service";
 import type { Target } from "./targets";
@@ -118,7 +119,7 @@ export type TicketRefView = { id: string; number: number; title: string; status:
 export type TicketDetail = {
   project: { id: string; name: string; provider: AiProvider; repoUrl: string; /** 지금 AI 검토를 쓸 수 있나(키·프로필 기준). 티켓에 저장된 값이 아니다. */ aiAvailable: boolean };
   ticket: TicketView;
-  viewer: { userId: string; role: MemberRole; isAuthor: boolean };
+  viewer: { userId: string; role: MemberRole; isAuthor: boolean; /** 리드 또는 agents.manage. 타임라인의 에이전트 링크용. */ canManageAgents: boolean };
   actions: ActionType[];
   /** 요청자 회수(requester_withdrawn)를 할 수 있는가. */
   canWithdraw: boolean;
@@ -270,7 +271,7 @@ export async function getTicketDetail(
       editedAt: t.editedAt,
       target: targetOf(t),
     },
-    viewer: { userId: input.userId, role: m.role, isAuthor },
+    viewer: { userId: input.userId, role: m.role, isAuthor, canManageAgents: can({ role: m.role, permissions: await getPermissions(db, input.projectId, input.userId) }, "agents.manage") },
     actions: availableActions(shape, actor),
     canWithdraw: canApply(shape, actor, { type: "close", reason: "requester_withdrawn" }),
     people: dir.people,

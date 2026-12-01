@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { listAiKeys } from "@/lib/ai/keys";
 import { getProjectSummary } from "@/lib/projects/admin";
-import { requireLeadPage } from "@/lib/projects/admin-page";
+import { requireAdminPage } from "@/lib/projects/admin-page";
 import { SectionSkeleton } from "../section-skeleton";
 import { ProjectSettings } from "@/components/admin/project-settings";
 import { SectionHeader } from "../section-header";
@@ -19,7 +19,7 @@ export default function SettingsPage({ params }: PageProps<"/p/[projectId]/admin
 }
 
 async function SettingsPageBody({ params }: { params: PageProps<"/p/[projectId]/admin/settings">["params"] }) {
-  const { projectId } = await requireLeadPage(params);
+  const { projectId } = await requireAdminPage(params, "lead");
   const project = await getProjectSummary(db, projectId);
   if (!project) notFound();
   const aiKeys = await listAiKeys(db, projectId);

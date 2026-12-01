@@ -33,6 +33,8 @@ type Ctx = {
   groups: GroupOption[];
   refs: Record<string, TicketRefView>;
   viewerRole: MemberRole;
+  /** 에이전트 관리 화면에 들어갈 수 있나(리드 또는 agents.manage). 이름을 관리자 카드 링크로 바꾼다. */
+  canManageAgents: boolean;
   /** Langfuse 주소(설정돼 있을 때만). 리드·개발자에게만 "실행 추적 보기"를 보인다. */
   traceBase: string | null;
 };
@@ -241,13 +243,13 @@ function EvidenceList({ items, ctx, weak }: { items: EvidenceItem[]; ctx: Ctx; w
   );
 }
 
-/** "Claude · 해소 검사". 리드에게만 에이전트 이름이 관리자 화면의 그 카드로 가는 링크다(관리자 화면은 리드만 들어간다). */
+/** "Claude · 해소 검사". 리드 또는 에이전트 관리 권한자에게만 에이전트 이름이 관리자 화면의 그 카드로 가는 링크다. */
 function judgmentWho(provider: string | undefined, role: string, ctx: Ctx): React.ReactNode {
   const agent = agentRoleName(role);
   return (
     <>
       {providerName(provider) ?? "AI"} ·{" "}
-      {ctx.viewerRole === "lead" ? (
+      {ctx.canManageAgents ? (
         <Link href={`/p/${ctx.projectId}/admin/agents#${agentAnchorId(role)}`} className="underline underline-offset-2">
           {agent}
         </Link>
