@@ -154,15 +154,15 @@ describe("enqueueInitialAnalysisIfReady", () => {
 
 describe("멤버와 초대", () => {
   test("초대는 /invite/<id> 링크, 같은 이메일 재초대는 같은 링크, 이미 멤버면 거부", async () => {
-    const a = await inviteMember(db, { projectId, email: "New@Example.com", role: "requester", inviterId: lead.id });
+    const a = await inviteMember(db, { projectId, email: "New@Example.com", role: "requester", inviterId: lead.id, actorRole: "lead" });
     expect(a.path).toBe(`/invite/${a.invitationId}`);
-    const b = await inviteMember(db, { projectId, email: "new@example.com", role: "developer", inviterId: lead.id });
+    const b = await inviteMember(db, { projectId, email: "new@example.com", role: "developer", inviterId: lead.id, actorRole: "lead" });
     expect(b.invitationId).toBe(a.invitationId);
     const [row] = await db.select().from(invitation).where(eq(invitation.id, a.invitationId));
     expect([row.email, row.role, row.status]).toEqual(["new@example.com", "developer", "pending"]);
-    await expect(inviteMember(db, { projectId, email: "lead@example.com", role: "developer", inviterId: lead.id })).rejects.toThrow("이미");
-    await expect(inviteMember(db, { projectId, email: "nope", role: "developer", inviterId: lead.id })).rejects.toThrow(ProjectRuleError);
-    await cancelInvitation(db, projectId, a.invitationId);
+    await expect(inviteMember(db, { projectId, email: "lead@example.com", role: "developer", inviterId: lead.id, actorRole: "lead" })).rejects.toThrow("이미");
+    await expect(inviteMember(db, { projectId, email: "nope", role: "developer", inviterId: lead.id, actorRole: "lead" })).rejects.toThrow(ProjectRuleError);
+    await cancelInvitation(db, projectId, a.invitationId, "lead");
     const [after] = await db.select().from(invitation).where(eq(invitation.id, a.invitationId));
     expect(after.status).toBe("canceled");
   });

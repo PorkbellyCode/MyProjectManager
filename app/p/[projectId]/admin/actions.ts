@@ -111,13 +111,13 @@ export async function inviteMemberAction(projectId: string, input: unknown): Pro
   return run(projectId, ADMIN_ACTION_NEED.inviteMember, async (lead) => {
     const d = parse(inviteSchema, input);
     assertCanInviteRole(lead.role, d.role);
-    await inviteMember(db, { projectId, email: d.email, role: d.role, inviterId: lead.userId });
+    await inviteMember(db, { projectId, email: d.email, role: d.role, inviterId: lead.userId, actorRole: lead.role });
   });
 }
 
 export async function cancelInvitationAction(projectId: string, input: unknown): Promise<ActionResult> {
-  return run(projectId, ADMIN_ACTION_NEED.cancelInvitation, async () => {
-    await cancelInvitation(db, projectId, parse(cancelInviteSchema, input).invitationId);
+  return run(projectId, ADMIN_ACTION_NEED.cancelInvitation, async (actor) => {
+    await cancelInvitation(db, projectId, parse(cancelInviteSchema, input).invitationId, actor.role);
   });
 }
 

@@ -5,6 +5,8 @@ import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import { ForbiddenError } from "@/lib/access";
 import { PERMISSIONS, setPermission, type Permission } from "@/lib/permissions";
+import { cancelInvitation, inviteMember } from "@/lib/projects/service";
+import { getAdminInvitations } from "@/lib/projects/admin";
 import { ADMIN_ACTION_NEED, ADMIN_SECTION_NEED, assertCanInviteRole, getAdminAccess, requireAdminAccess } from "@/lib/projects/admin-access";
 
 let db: Db;
@@ -124,5 +126,32 @@ describe("리드 초대", () => {
     expect(() => assertCanInviteRole("developer", "lead")).toThrow(ForbiddenError);
     expect(() => assertCanInviteRole("developer", "developer")).not.toThrow();
     expect(() => assertCanInviteRole("lead", "lead")).not.toThrow();
+  });
+});
+
+describe("리드 역할 초대는 리드만 보고·취소·덮어쓴다", () => {
+  const inv = (email: string, role: "lead" | "developer" | "requester", by: { id: string }, actorRole: "lead" | "developer") =>
+    inviteMember(db, { projectId, email, role, inviterId: by.id, actorRole });
+
+  test("권한자는 리드 초대를 만들 수 없다", async () => {
+    await expect(inv("x@example.com", "lead", dev, "developer")).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  test("권한자는 목록에서 리드 초대를 못 보고, 취소·덮어쓰기는 거부, 리드는 모두 가능", async () => {
+    const lead1 = await inv("boss@example.com", "lead", lead, "lead");
+    await inv("plain@example.com", "developer", dev, "developer");
+
+    const asDev = await getAdminInvitations(db, projectId, "developer");
+    expect(asDev.map((i) => i.email)).toEqual(["plain@example.com"]);
+    const asLead = await getAdminInvitations(db, projectId, "lead");
+    expect(asLead.map((i) => i.email).sort()).toEqual(["boss@example.com", "plain@example.com"]);
+
+    await expect(cancelInvitation(db, projectId, lead1.invitationId, "developer")).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(inv("boss@example.com", "requester", dev, "developer")).rejects.toBeInstanceOf(ForbiddenError);
+    // 거부된 뒤에도 그대로 리드 초대
+    expect((await getAdminInvitations(db, projectId, "lead")).find((i) => i.email === "boss@example.com")?.role).toBe("lead");
+
+    await cancelInvitation(db, projectId, lead1.invitationId, "lead");
+    expect((await getAdminInvitations(db, projectId, "lead")).map((i) => i.email)).toEqual(["plain@example.com"]);
   });
 });

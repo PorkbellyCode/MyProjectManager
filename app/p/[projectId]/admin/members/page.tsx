@@ -28,7 +28,7 @@ async function MembersPageBody({ params }: { params: PageProps<"/p/[projectId]/a
   const { projectId, userId, access } = await requireAdminPage(params, "members.manage");
   const [members, invitations, groups] = await Promise.all([
     getAdminMembers(db, projectId),
-    getAdminInvitations(db, projectId),
+    getAdminInvitations(db, projectId, access.role),
     getAdminGroups(db, projectId),
   ]);
   return (
