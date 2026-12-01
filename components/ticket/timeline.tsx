@@ -4,9 +4,10 @@ import { josa } from "@/lib/ko";
 import type { TimelineItem } from "@/lib/tickets/timeline";
 import { groupTimeline, tokensLabel, type AiReviewGroup } from "@/lib/tickets/timeline-groups";
 import type { GroupOption, PersonOption, TicketRefView } from "@/lib/tickets/detail";
-import type { CloseReason, ReviewStage, TicketStatus, Urgency, WithdrawKind } from "@/lib/db/schema/tickets";
+import type { Category, CloseReason, ReviewStage, TicketStatus, Urgency, WithdrawKind } from "@/lib/db/schema/tickets";
 import type { MemberRole } from "@/lib/auth-roles";
 import {
+  CATEGORY_LABEL,
   CLOSE_REASON_LABEL,
   STAGE_NAME,
   STATUS_LABEL,
@@ -158,6 +159,12 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
       return row(`긴급도를 ${URGENCY_LABEL[from.urgency as Urgency] ?? "?"} → ${josa(URGENCY_LABEL[to.urgency as Urgency] ?? "?", "으로/로")} 바꿨어요`);
     case "summary_edited":
       return row("AI 검토 결과가 고쳐졌어요(이전 기능)");
+    case "ticket_edited": {
+      const summary = editSummary(from, to, ctx);
+      return row("수정했어요", { body: summary ? <p>{summary}</p> : undefined });
+    }
+    case "rereview_requested":
+      return row("AI 다시 검토를 요청했어요");
     case "target_recommendation": {
       const rec = recTargetName((from as { target?: unknown }).target ?? null, ctx);
       const chosen = recTargetName((to as { target?: unknown }).target ?? null, ctx);
@@ -172,6 +179,18 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     default:
       return row(d.type, { note: reason });
   }
+}
+
+/** 수정 이벤트 요약: "카테고리 결함 → 개선사항 · 대상 리드 큐 → 프론트 · 제목·본문". 본문은 바뀐 사실만 안다(값은 이벤트에 없다). */
+function editSummary(from: Record<string, unknown>, to: Record<string, unknown>, ctx: Ctx): string {
+  const parts: string[] = [];
+  if ("category" in to) {
+    parts.push(`카테고리 ${CATEGORY_LABEL[from.category as Category] ?? "?"} → ${CATEGORY_LABEL[to.category as Category] ?? "?"}`);
+  }
+  if ("targetUserId" in to || "targetGroupId" in to) parts.push(`대상 ${targetName(from, ctx)} → ${targetName(to, ctx)}`);
+  const text = [to.title !== undefined && "제목", to.body && "본문"].filter(Boolean).join("·");
+  if (text) parts.push(text);
+  return parts.join(" · ");
 }
 
 function statusBadge(status: unknown): React.ReactNode {

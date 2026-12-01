@@ -12,6 +12,8 @@ import { getActorCtx, type Ticket } from "./service";
 import type { Target } from "./targets";
 import { getTimeline, type TimelineItem } from "./timeline";
 import { canSeeTicket, isSubmittedStatus } from "./visibility";
+import { isEditableStatus } from "./edit";
+import { canRereviewStatus, hasActiveSummarizeJob, summarizerReady } from "@/lib/review/rereview";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: string) => UUID_RE.test(s);
@@ -90,6 +92,7 @@ export type TicketView = Pick<
   | "assigneeId"
   | "createdAt"
   | "updatedAt"
+  | "editedAt"
 > & { target: Target };
 
 export type OpenTurn = {
@@ -106,6 +109,8 @@ export type SummaryView = {
   generatedFrom: SummaryOrigin;
   fillRate: number | null;
   editedAt: Date | null;
+  /** 결과를 만든(또는 다시 만든) 시각. 원문 수정이 이보다 늦으면 화면이 안내한다. */
+  createdAt: Date;
 };
 
 export type TicketRefView = { id: string; number: number; title: string; status: Ticket["status"] };
@@ -126,6 +131,16 @@ export type TicketDetail = {
   /** AI 검토 결과 평가(개수·내 평가). judgmentId가 null이면 평가 불가. */
   feedback: SummaryFeedback;
   summaryPending: boolean;
+  /** AI 검토 결과를 (다시) 만드는 작업이 대기·실행 중이다. */
+  rereviewPending: boolean;
+  /**
+   * 원문을 고칠 수 있는 정도. author: 제목·본문·카테고리·대상·긴급도, lead: 대상 제외, null: 못 고침(큐 대기·배정됨이 아니거나 권한 없음).
+   */
+  canEdit: "author" | "lead" | null;
+  /** "AI 다시 검토"를 요청할 수 있는가(작성자·리드, 종결·철회 전 제출된 티켓). */
+  canRereview: boolean;
+  /** summarizer 제공자 키가 있는가(없으면 다시 검토 대신 키 안내). */
+  summarizerReady: boolean;
   timeline: TimelineItem[];
   /** 처리 완료 때 링크한 PR/커밋(가장 최근 resolve 이벤트). */
   linkedRefs: string[];
@@ -165,7 +180,7 @@ export async function getTicketDetail(
   // R24: 제출되지 않은 티켓은 작성자만 본다(리드 포함 다른 사람에게는 404).
   if (!t || !canSeeTicket(t, input.userId)) return null;
 
-  const [[p], readiness, dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent]] = await Promise.all([
+  const [[p], readiness, dir, actor, timeline, [summaryRow], [lastTurn], [resolveEvent], rereviewPending, hasSummarizer] = await Promise.all([
     db.select().from(projects).where(eq(projects.id, t.projectId)),
     getAiReadiness(db, t.projectId),
     loadDirectory(db, t.projectId),
@@ -179,6 +194,8 @@ export async function getTicketDetail(
       .where(and(eq(ticketEvents.ticketId, t.id), eq(ticketEvents.type, "resolve")))
       .orderBy(desc(ticketEvents.createdAt))
       .limit(1),
+    hasActiveSummarizeJob(db, t.id),
+    summarizerReady(db, t.projectId),
   ]);
 
   const turnItem = lastTurn ? timeline.find((i) => i.kind === "review_turn" && i.data.id === lastTurn.id) : undefined;
@@ -250,6 +267,7 @@ export async function getTicketDetail(
       assigneeId: t.assigneeId,
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
+      editedAt: t.editedAt,
       target: targetOf(t),
     },
     viewer: { userId: input.userId, role: m.role, isAuthor },
@@ -264,10 +282,15 @@ export async function getTicketDetail(
           generatedFrom: summaryRow.generatedFrom,
           fillRate: typeof summaryData?.fillRate === "number" ? summaryData.fillRate : null,
           editedAt: summaryRow.editedAt,
+          createdAt: summaryRow.createdAt,
         }
       : null,
     feedback,
     summaryPending: !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
+    rereviewPending: rereviewPending && isSubmittedStatus(t.status),
+    canEdit: isEditableStatus(t.status) ? (isAuthor ? "author" : m.role === "lead" ? "lead" : null) : null,
+    canRereview: (isAuthor || m.role === "lead") && canRereviewStatus(t.status),
+    summarizerReady: hasSummarizer,
     timeline,
     linkedRefs: ((resolveEvent?.to as { linkedRefs?: unknown } | null)?.linkedRefs as string[] | undefined)?.filter((r) => typeof r === "string") ?? [],
     joined,

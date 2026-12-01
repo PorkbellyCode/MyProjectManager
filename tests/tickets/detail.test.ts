@@ -83,6 +83,23 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     expect(theirs?.timeline.length).toBeGreaterThan(0);
   });
 
+  test("수정·다시 검토 권한: 작성자는 전부, 리드는 대상 제외 수정, 개발자는 없음, 맡은 뒤엔 수정 불가", async () => {
+    const actor = (id: string) => getActorCtx(db, w.project.id, id);
+    const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "수정 권한", body: "", category: "defect", urgency: "normal" });
+    const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor: await actor(w.req.id) });
+    const view = (userId: string) => getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId });
+    const mine = await view(w.req.id);
+    expect([mine?.canEdit, mine?.canRereview, mine?.ticket.editedAt, mine?.rereviewPending]).toEqual(["author", true, null, false]);
+    expect(mine?.summarizerReady).toBe(true);
+    const lead = await view(w.lead.id);
+    expect([lead?.canEdit, lead?.canRereview]).toEqual(["lead", true]);
+    const dev = await view(w.dev.id);
+    expect([dev?.canEdit, dev?.canRereview]).toEqual([null, false]);
+    await performAction(db, { ticketId: d.id, expectedVersion: q.version, action: { type: "claim" }, actor: await actor(w.lead.id) });
+    const after = await view(w.req.id);
+    expect([after?.canEdit, after?.canRereview]).toEqual([null, true]); // 진행 중: 수정은 불가, 다시 검토는 가능
+  });
+
   test("처리 패널: 개발자는 '안 하기로 함' 대신 제안, lead는 직접. 중복 후보·AI 추천을 미리 채운다", async () => {
     const actor = (id: string) => getActorCtx(db, w.project.id, id);
     const [g] = await db.select().from(groups).limit(1);

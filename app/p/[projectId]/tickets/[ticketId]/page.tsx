@@ -21,6 +21,7 @@ import { describeTarget } from "@/lib/tickets/target-label";
 import { StatusText } from "@/components/ticket/status-badge";
 import { MarkdownView } from "@/components/ticket/markdown";
 import { SummaryPanel } from "@/components/ticket/summary-panel";
+import { OriginalSection } from "@/components/ticket/original-section";
 import { ActivityHistory, CommentList } from "@/components/ticket/timeline";
 import { CommentBox } from "@/components/ticket/comment-box";
 import { CloseDialog } from "@/components/ticket/close-dialog";
@@ -150,8 +151,10 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
   const assignee = t.assigneeId ? (d.people.find((p) => p.id === t.assigneeId)?.name ?? "알 수 없음") : null;
   const author = d.people.find((p) => p.id === t.authorId)?.name ?? "알 수 없음";
   const summaryProvider = d.timeline.findLast((i) => i.kind === "judgment" && i.data.role === "summarizer")?.actor.provider ?? d.project.provider;
-  const waitingSummary = d.summaryPending;
+  const waitingSummary = d.summaryPending || d.rereviewPending;
   const created = formatDateTime(t.createdAt);
+  const edited = t.editedAt ? formatDateTime(t.editedAt) : null;
+  const rereviewable = d.canRereview && d.summarizerReady;
   const staff = d.viewer.role === "lead" || d.viewer.role === "developer";
   const { history, comments } = splitComments(d.timeline);
 
@@ -191,15 +194,33 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
           {t.status === "resolved" && d.viewer.isAuthor && (
             <ConfirmCard projectId={d.project.id} ticketId={t.id} version={t.version} linkedRefs={d.linkedRefs} repoUrl={d.project.repoUrl} />
           )}
-          {submitted && (d.summary || t.aiAvailable) && (
-            <SummaryPanel summary={d.summary} provider={summaryProvider} pending={waitingSummary} feedback={d.feedback} projectId={d.project.id} ticketId={t.id} />
+          {submitted && (d.summary || t.aiAvailable || rereviewable) && (
+            <SummaryPanel
+              summary={d.summary}
+              provider={summaryProvider}
+              pending={d.summaryPending}
+              feedback={d.feedback}
+              projectId={d.project.id}
+              ticketId={t.id}
+              originalEditedAt={t.editedAt}
+              canRereview={rereviewable}
+              rereviewPending={d.rereviewPending}
+            />
           )}
         </div>
 
-        <section aria-label="원문" className="rise flex flex-col gap-3 rounded-[14px] border border-line bg-surface p-6" style={fadeUpDelay(2)}>
-          <h2 className="text-[15px] font-semibold">{submitted && d.summary ? "원문" : "본문"}</h2>
+        <OriginalSection
+          heading={submitted && d.summary ? "원문" : "본문"}
+          canEdit={d.canEdit}
+          projectId={d.project.id}
+          ticketId={t.id}
+          version={t.version}
+          initial={{ title: t.title, body: t.body, category: t.category, urgency: t.urgency, target: t.target }}
+          targets={{ people: d.people.filter((p) => p.role !== "requester"), groups: d.groups }}
+          isLead={d.viewer.role === "lead"}
+        >
           {t.body.trim() ? <MarkdownView source={t.body} className="text-base" /> : <p className="text-sm text-faint">본문 없이 제목만 적었어요.</p>}
-        </section>
+        </OriginalSection>
 
         <ActivityHistory
           items={history}
@@ -287,6 +308,12 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
             <dt className="text-xs text-faint">생성</dt>
             <dd className="font-mono text-[13px]">{created}</dd>
           </div>
+          {edited && (
+            <div className="flex flex-col gap-1.5">
+              <dt className="text-xs text-faint">수정</dt>
+              <dd className="font-mono text-[13px]">{edited}</dd>
+            </div>
+          )}
         </dl>
         {d.canWithdraw && (
           <div className="flex flex-col gap-2 border-t border-line pt-6">
