@@ -9,12 +9,12 @@ import { deleteAiKeyAction, saveAiKeyAction } from "@/app/p/[projectId]/admin/ac
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import { AI_PROVIDERS, providerAiTokens } from "@/lib/theme/accent";
 import type { AiProvider } from "@/lib/db/schema";
+import { formatDate } from "@/lib/datetime";
 
 /** 화면에 내려오는 키 요약. 평문은 서버 밖으로 나오지 않는다. */
 export type AiKeyView = { provider: AiProvider; last4: string; verifiedAt: Date };
 
 /** 서버·클라이언트 시간대가 달라도 같은 글자가 나오도록 한국 시간으로 고정한다. */
-const dateLabel = (d: Date) => new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" }).format(d);
 
 function ProviderRow({ projectId, provider, saved, isDefault }: { projectId: string; provider: AiProvider; saved: AiKeyView | undefined; isDefault: boolean }) {
   const { execute, pending, error, setError } = useTicketAction();
@@ -84,7 +84,7 @@ function ProviderRow({ projectId, provider, saved, isDefault }: { projectId: str
         ) : (
           <>
             <span className="text-sm" data-testid={`key-status-${provider}`}>
-              …{saved.last4} 등록됨 · {dateLabel(saved.verifiedAt)} 확인
+              …{saved.last4} 등록됨 · {formatDate(saved.verifiedAt)} 확인
             </span>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" aria-label={`${name} 키 교체`} onClick={() => setReplacing(true)}>

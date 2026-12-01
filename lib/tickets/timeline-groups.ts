@@ -29,9 +29,16 @@ const continuesReview = (item: TimelineItem) => eventType(item) === "continueRev
 const ENDS_REVIEW = new Set(["submit", "withdraw", "close", "accept", "claim", "transfer", "hold", "resolve", "confirmFixed", "reopen", "reopenClosed"]);
 
 /** 토큰 합을 "약 6만"·"약 3천"으로. 9500 이상은 "10천"이 되지 않도록 만 단위로 쓴다. */
+/** 토큰 수 표기(사이트 전체 통일): 1000 미만은 그대로, 그 위는 "2.8k"·"50k"·"1.3M"(10 미만만 소수 한 자리). */
 export function tokensLabel(n: number): string {
-  if (n >= 9500) return `약 ${Math.round(n / 10000)}만`;
-  return `약 ${Math.max(1, Math.round(n / 1000))}천`;
+  if (n < 1000) return String(n);
+  const unit = (v: number, suffix: string) => {
+    const r = v < 10 ? Math.round(v * 10) / 10 : Math.round(v);
+    return `${r}${suffix}`;
+  };
+  const k = n / 1000;
+  if (Math.round(k) < 1000 && !(k >= 999.5)) return unit(k, "k");
+  return unit(n / 1_000_000, "M");
 }
 
 function summarize(items: TimelineItem[]): AiReviewGroup {

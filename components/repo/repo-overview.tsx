@@ -3,8 +3,8 @@ import { repoFailureText, TRUNCATED_NOTICE } from "@/lib/repo/messages";
 import { EmptyState } from "@/components/app-shell/page-frame";
 import { Poller } from "@/components/review/poller";
 import { TagSelect } from "./tag-select";
+import { formatDateTime } from "@/lib/datetime";
 
-const when = (d: Date) => d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -57,7 +57,7 @@ export function RepoOverview({
         )}
         {good ? (
           <p className="text-muted-text">
-            마지막 분석 {when(good.createdAt)} · 성공{failedNewer ? " (아래는 마지막으로 성공한 결과예요)" : ""}
+            마지막 분석 {formatDateTime(good.createdAt)} · 성공{failedNewer ? " (아래는 마지막으로 성공한 결과예요)" : ""}
           </p>
         ) : (
           !analyzing && !failedNewer && <p className="text-muted-text">아직 분석한 적이 없어요.</p>

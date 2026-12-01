@@ -32,6 +32,7 @@ import { LiveAnnouncer } from "@/components/ticket/live-announcer";
 import { BackToList } from "@/components/ticket/back-to-list";
 import { splitComments } from "@/lib/tickets/timeline-groups";
 import { josa } from "@/lib/ko";
+import { formatDateTime } from "@/lib/datetime";
 
 // 메타데이터와 화면이 같은 요청 안에서 한 번만 읽도록 묶는다.
 const loadDetail = cache(async (projectId: string, ticketId: string) => {
@@ -150,7 +151,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
   const author = d.people.find((p) => p.id === t.authorId)?.name ?? "알 수 없음";
   const summaryProvider = d.timeline.findLast((i) => i.kind === "judgment" && i.data.role === "summarizer")?.actor.provider ?? d.project.provider;
   const waitingSummary = d.summaryPending;
-  const created = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(t.createdAt);
+  const created = formatDateTime(t.createdAt);
   const staff = d.viewer.role === "lead" || d.viewer.role === "developer";
   const { history, comments } = splitComments(d.timeline);
 
