@@ -167,6 +167,8 @@ export async function seedTicket(input: {
       markdown: `## 증상\n${input.title}\n\n> 인터뷰 없이 제출됨`,
       data: { fillRate: 0.4 },
       generatedFrom: "original_only",
+      // 앱 코드와 같은 시계(JS)로 찍는다: E2E 데이터베이스의 시간대가 UTC가 아니면 DB 기본값(now())은 어긋난다.
+      createdAt: new Date(),
     });
     if (input.judged) {
       const profile = await getActiveProfile(db, seed.demoProject.id, "summarizer");

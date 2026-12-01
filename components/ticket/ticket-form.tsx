@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { Controller, useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MarkdownEditor } from "@/components/editor/markdown-editor";
 import { AiIcon } from "@/components/review/ai-icon";
-import { createDraftAction } from "@/app/p/[projectId]/tickets/actions";
+import { createDraftAction, editTicketAction } from "@/app/p/[projectId]/tickets/actions";
 import { ticketFormSchema, TITLE_MAX, type TicketFormValues } from "@/app/p/[projectId]/tickets/schemas";
 import { CATEGORIES, CATEGORY_LABEL, URGENCIES, URGENCY_LABEL, URGENCY_LEVEL } from "@/lib/tickets/labels";
 import type { TargetOptions } from "@/lib/tickets/detail";
@@ -36,20 +36,35 @@ function ChipRadio({ value, children }: { value: string; children: React.ReactNo
   );
 }
 
+/** 제출된 티켓을 고칠 때(수정 모드): 같은 폼을 현재 값으로 채워 [저장][취소]만 보인다. */
+export type TicketFormEdit = {
+  ticketId: string;
+  /** 화면이 본 버전(그 사이 바뀌었으면 저장이 충돌로 거절된다). */
+  version: number;
+  initial: TicketFormValues;
+  /** 대상도 고칠 수 있는가(작성자만. 리드는 배정·이관으로 바꾼다). */
+  canEditTarget: boolean;
+  /** 저장했거나 취소했을 때. */
+  onDone: () => void;
+};
+
 /**
  * 새 티켓 작성 폼: 제목, 본문(마크다운 + 이미지), 카테고리, 긴급도(기본 보통), 담당 대상(선택).
  * 버튼은 "바로 제출"과 "AI 검토 요청". AI를 못 쓰는 프로젝트는 검토 버튼 대신 안내 문구가 보인다.
+ * `edit`이 있으면 수정 폼이다: 현재 값으로 채우고, 바뀐 필드만 저장하고, Esc로 취소한다.
  */
 export function TicketForm({
   projectId,
   aiAvailable,
   isLead,
   targets,
+  edit,
 }: {
   projectId: string;
   aiAvailable: boolean;
   isLead: boolean;
   targets: TargetOptions;
+  edit?: TicketFormEdit;
 }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);
@@ -59,9 +74,36 @@ export function TicketForm({
 
   const form = useForm<TicketFormValues>({
     resolver: zodResolver(ticketFormSchema),
-    defaultValues: { title: "", body: "", category: "defect", urgency: "normal", target: null },
+    defaultValues: edit?.initial ?? { title: "", body: "", category: "defect", urgency: "normal", target: null },
   });
-  const { errors } = form.formState;
+  const { errors, dirtyFields } = form.formState;
+
+  const save = form.handleSubmit((values) => {
+    if (!edit) return;
+    setFormError(null);
+    // 바뀐 필드만 보낸다(본문을 안 건드렸는데 에디터가 글을 다시 쓴 것처럼 기록되지 않게).
+    const patch: Record<string, unknown> = {};
+    if (dirtyFields.title) patch.title = values.title;
+    if (dirtyFields.body) patch.body = values.body;
+    if (dirtyFields.category) patch.category = values.category;
+    if (dirtyFields.urgency) patch.urgency = values.urgency;
+    if (edit.canEditTarget && dirtyFields.target) patch.target = values.target;
+    if (Object.keys(patch).length === 0) {
+      edit.onDone();
+      return;
+    }
+    startTransition(async () => {
+      const res = await editTicketAction(projectId, edit.ticketId, { expectedVersion: edit.version, patch }).catch(() => null);
+      if (!res || !res.ok) {
+        const message = res?.error ?? "연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.";
+        setFormError(message);
+        toast.error(message);
+        return;
+      }
+      toast.success("수정했어요");
+      edit.onDone();
+    });
+  });
 
   const send = (next: Intent) =>
     form.handleSubmit((values) => {
@@ -85,11 +127,17 @@ export function TicketForm({
   return (
     <form
       noValidate
+      aria-label={edit ? "티켓 수정" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        void send(aiAvailable ? "review" : "submit")(e);
+        if (edit) void save(e);
+        else void send(aiAvailable ? "review" : "submit")(e);
       }}
-      className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]"
+      onKeyDown={(e) => {
+        // Esc: 수정 취소(열린 팝오버가 Esc를 먼저 처리했으면 그쪽이 우선).
+        if (edit && e.key === "Escape" && !e.defaultPrevented && !busy) edit.onDone();
+      }}
+      className={cn("grid gap-x-12 gap-y-8", edit ? "" : "lg:grid-cols-[minmax(0,1fr)_320px]")}
     >
       <div className="rise flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-2">
@@ -138,7 +186,7 @@ export function TicketForm({
         </div>
       </div>
 
-      <aside aria-label="티켓 속성" className="rise flex flex-col gap-7 lg:border-l lg:border-line lg:pl-10" style={fadeUpDelay(1)}>
+      <aside aria-label="티켓 속성" className={cn("rise flex flex-col gap-7", !edit && "lg:border-l lg:border-line lg:pl-10")} style={fadeUpDelay(1)}>
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-3 text-sm font-medium">카테고리</legend>
           <Controller
@@ -175,9 +223,10 @@ export function TicketForm({
           <p className="text-[13px] leading-[1.6] text-faint">정한 긴급도는 AI가 바꾸지 않아요.</p>
         </fieldset>
 
+        {(!edit || edit.canEditTarget) && (
         <div className="flex flex-col gap-3">
           <Label htmlFor="ticket-target" className="text-sm font-medium">
-            담당 대상 <span className="font-normal text-faint">(선택)</span>
+            담당 대상 {!edit && <span className="font-normal text-faint">(선택)</span>}
           </Label>
           <Controller
             control={form.control}
@@ -186,8 +235,10 @@ export function TicketForm({
               <TargetPicker id="ticket-target" projectId={projectId} value={field.value} onChange={field.onChange} options={targets} />
             )}
           />
-          {aiAvailable && <p className="text-[13px] leading-[1.6] text-faint">모르면 비워 두세요. AI 검토를 거치면 추천을 받아 고를 수 있어요.</p>}
+          {edit && <p className="text-[13px] leading-[1.6] text-faint">바꾸면 새 담당 쪽에 알림이 가요.</p>}
+          {!edit && aiAvailable && <p className="text-[13px] leading-[1.6] text-faint">모르면 비워 두세요. AI 검토를 거치면 추천을 받아 고를 수 있어요.</p>}
         </div>
+        )}
 
         <div className="flex flex-col gap-3 border-t border-line pt-6">
           {formError && (
@@ -195,7 +246,17 @@ export function TicketForm({
               {formError}
             </p>
           )}
-          {aiAvailable ? (
+          {edit ? (
+            <div className="flex items-center gap-2">
+              <Button type="submit" className="h-10 rounded-[10px] px-5" disabled={busy}>
+                {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Save aria-hidden />}
+                저장
+              </Button>
+              <Button type="button" variant="outline" className="h-10 rounded-[10px]" disabled={pending} onClick={() => edit.onDone()}>
+                취소
+              </Button>
+            </div>
+          ) : aiAvailable ? (
             <>
               <Button type="button" size="lg" className="h-11 rounded-[10px] text-[15px] font-semibold" disabled={busy} onClick={(e) => void send("review")(e)}>
                 {pending && intent === "review" ? <Loader2 className="animate-spin" aria-hidden /> : <AiIcon />}

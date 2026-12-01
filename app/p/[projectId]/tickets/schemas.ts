@@ -39,6 +39,20 @@ export type TicketFormValues = z.infer<typeof ticketFormSchema>;
 
 export const createTicketSchema = ticketFormSchema.extend({ intent: z.enum(["draft", "review", "submit"]) });
 
+/** 제출 뒤 티켓 수정: 바뀐 필드만 담는다(없는 키는 그대로). target이 null이면 리드 큐. */
+export const editTicketSchema = z.object({
+  expectedVersion: version,
+  patch: z
+    .object({
+      title: ticketFormSchema.shape.title.optional(),
+      body: ticketFormSchema.shape.body.optional(),
+      category: ticketFormSchema.shape.category.optional(),
+      urgency: ticketFormSchema.shape.urgency.optional(),
+      target: targetSchema.optional(),
+    })
+    .strict(),
+});
+
 export const versionOnlySchema = z.object({ expectedVersion: version });
 
 export const answerDuplicateSchema = z.discriminatedUnion("choice", [
