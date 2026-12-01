@@ -20,6 +20,9 @@ import {
   submitTicket,
 } from "@/lib/review/pipeline";
 import { isUuid } from "@/lib/tickets/detail";
+import { editTicket, TicketEditInputError } from "@/lib/tickets/edit";
+import { requestRereview } from "@/lib/review/rereview";
+import { kickJobs } from "@/lib/jobs/queue";
 import {
   ConflictError,
   createDraft,
@@ -55,6 +58,7 @@ import {
   closeSchema,
   CONFLICT_MESSAGE,
   createTicketSchema,
+  editTicketSchema,
   reopenSchema,
   submitSchema,
   versionOnlySchema,
@@ -75,7 +79,9 @@ const NOT_FOUND = "티켓을 찾을 수 없어요.";
 class ActionInputError extends Error {}
 
 function fail(err: unknown): ActionResult & { ok: false } {
-  if (err instanceof ConflictError || err instanceof NoOpenCardError) return { ok: false, code: "conflict", error: CONFLICT_MESSAGE };
+  if (err instanceof ConflictError || err instanceof NoOpenCardError) {
+    return { ok: false, code: "conflict", error: err instanceof ConflictError ? err.message : CONFLICT_MESSAGE };
+  }
   if (err instanceof TransitionError) {
     // 상태가 이미 바뀌어 할 수 없는 동작은 충돌과 같게 다룬다(화면이 낡았다).
     if (err.code === "invalid_transition") return { ok: false, code: "conflict", error: CONFLICT_MESSAGE };
@@ -93,6 +99,7 @@ function fail(err: unknown): ActionResult & { ok: false } {
     err instanceof AiUnavailableError ||
     err instanceof InvalidLinkedRefError ||
     err instanceof FeedbackInputError ||
+    err instanceof TicketEditInputError ||
     err instanceof ActionInputError
   ) {
     return { ok: false, code: "invalid", error: err.message };
@@ -402,6 +409,25 @@ export async function setUrgencyAction(projectId: string, ticketId: string, inpu
     const data = parse(setUrgencySchema, input);
     await assertVersion(ticketId, data.expectedVersion);
     await setUrgency(db, { ticketId, actorId: actor.userId!, to: data.to });
+  });
+}
+
+/**
+ * 제출된 티켓 고치기(작성자: 제목·본문·카테고리·대상·긴급도, 리드: 대상 제외). 큐 대기·배정됨일 때만.
+ * 권한·상태·버전은 서비스(editTicket)가 다시 확인한다.
+ */
+export async function editTicketAction(projectId: string, ticketId: string, input: unknown): Promise<ActionResult> {
+  return run(projectId, ticketId, async (actor) => {
+    const data = parse(editTicketSchema, input);
+    await editTicket(db, { ticketId, actorId: actor.userId!, expectedVersion: data.expectedVersion, patch: data.patch });
+  });
+}
+
+/** "AI 다시 검토": AI 검토 결과만 지금 내용으로 다시 만든다(작성자·리드). 이미 만드는 중이면 아무것도 하지 않는다. */
+export async function rereviewAction(projectId: string, ticketId: string): Promise<ActionResult> {
+  return run(projectId, ticketId, async (actor) => {
+    const { queued } = await requestRereview(db, { ticketId, actorId: actor.userId! });
+    if (queued) kickJobs();
   });
 }
 

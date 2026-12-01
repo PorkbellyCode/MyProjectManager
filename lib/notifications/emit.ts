@@ -12,7 +12,13 @@ import {
 type Ticket = typeof tickets.$inferSelect;
 
 /** 알림을 만들 때 필요한 이벤트의 최소 모양(ticket_events 행의 일부). */
-export type NotifiableEvent = { id: string; type: string; actorId: string | null };
+export type NotifiableEvent = {
+  id: string;
+  type: string;
+  actorId: string | null;
+  /** 알림 종류를 이벤트 type 대신 이 값으로 쓴다(예: 수정으로 재배치되면 배치 알림 하나만). */
+  kind?: string;
+};
 
 const subscribers = async (tx: Db, ticketId: string) =>
   (await tx.select({ id: ticketSubscriptions.userId }).from(ticketSubscriptions).where(eq(ticketSubscriptions.ticketId, ticketId))).map(
@@ -51,6 +57,7 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "submit":
     case "assignTarget":
     case "transfer":
+    case "ticket_edited": // 수정 후의 대상(사람 → 그 사람, 그룹 → 그룹원, 리드 큐 → 리드들)
       return placementRecipients(tx, t);
     case "resolve":
       return [t.authorId, ...(await subscribers(tx, t.id))];
@@ -80,7 +87,8 @@ const STAGE_KIND: Record<string, string> = {
 };
 
 const kindFor = (event: NotifiableEvent, t: Ticket) =>
-  event.type === "stageReady" && t.reviewStage ? (STAGE_KIND[t.reviewStage] ?? event.type) : event.type;
+  event.kind ??
+  (event.type === "stageReady" && t.reviewStage ? (STAGE_KIND[t.reviewStage] ?? event.type) : event.type);
 
 /**
  * 이벤트에 대한 알림을 만든다. 행위자 본인은 항상 제외하고 사용자별로 한 번만 보낸다.

@@ -80,6 +80,8 @@ export const tickets = pgTable(
     ),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    /** 제출 뒤 요청자·리드가 내용(제목·본문·카테고리·대상)을 고친 마지막 시각. 상태·긴급도 변화에는 바뀌지 않는다. */
+    editedAt: timestamp("edited_at"),
   },
   (t) => [
     unique("tickets_project_id_number_unique").on(t.projectId, t.number),

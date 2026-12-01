@@ -14,7 +14,7 @@ const reviewStagePayload = z.object({
   version: z.number().int(),
 });
 
-const summarizePayload = z.object({ ticketId: z.string().uuid(), version: z.number().int().optional() });
+const summarizePayload = z.object({ ticketId: z.string().uuid(), version: z.number().int().optional(), force: z.boolean().optional() });
 const silentPayload = z.object({ ticketId: z.string().uuid() });
 
 // 작업 종류별 핸들러 레지스트리.
@@ -27,7 +27,8 @@ export const handlers: Partial<Record<JobKind, Handler>> = {
     await runReviewStage(db, reviewStagePayload.parse(payload));
   },
   "ticket.summarize": async (payload, db) => {
-    await summarizeTicket(db, summarizePayload.parse(payload).ticketId);
+    const { ticketId, force } = summarizePayload.parse(payload);
+    await summarizeTicket(db, ticketId, {}, { force });
   },
   "ticket.silentReview": async (payload, db) => {
     await runSilentReview(db, silentPayload.parse(payload).ticketId);
