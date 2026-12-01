@@ -22,3 +22,18 @@ export function classifyAiError(err: unknown): { code: AiErrorCode; message: str
   else if (APICallError.isInstance(err) && (err.statusCode === 401 || err.statusCode === 403)) code = "rejected";
   return { code, message: COPY[code] };
 }
+
+/**
+ * 서버 로그용 오류 요약. 제공자 메시지는 키 조각이 섞일 수 있어 빼고, 원인을 가릴 수 있는 값만 남긴다.
+ */
+export function describeAiError(err: unknown): Record<string, string | number> {
+  const out: Record<string, string | number> = { name: err instanceof Error ? err.name : typeof err };
+  const e = err as { statusCode?: unknown; code?: unknown; finishReason?: unknown; cause?: unknown };
+  if (typeof e?.statusCode === "number") out.statusCode = e.statusCode;
+  if (typeof e?.code === "string") out.code = e.code;
+  if (typeof e?.finishReason === "string") out.finishReason = e.finishReason;
+  const cause = e?.cause as { name?: unknown; code?: unknown } | undefined;
+  if (typeof cause?.name === "string") out.cause = cause.name;
+  if (typeof cause?.code === "string") out.causeCode = cause.code;
+  return out;
+}

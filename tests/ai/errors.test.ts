@@ -22,3 +22,16 @@ describe("classifyAiError", () => {
     }
   });
 });
+
+describe("describeAiError", () => {
+  test("상태 코드와 원인 종류만 남기고 메시지는 남기지 않는다", async () => {
+    const { describeAiError } = await import("@/lib/ai/errors");
+    const err = Object.assign(new Error("invalid x-api-key sk-ant-SECRET"), {
+      statusCode: 529,
+      cause: Object.assign(new Error("boom"), { code: "ECONNRESET" }),
+    });
+    const out = describeAiError(err);
+    expect(out).toMatchObject({ name: "Error", statusCode: 529, cause: "Error", causeCode: "ECONNRESET" });
+    expect(JSON.stringify(out)).not.toContain("SECRET");
+  });
+});

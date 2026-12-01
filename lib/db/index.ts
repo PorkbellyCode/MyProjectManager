@@ -1,9 +1,7 @@
 import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
-import { drizzle as drizzleNeon } from "drizzle-orm/neon-serverless";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { Pool as PgPool } from "pg";
-import { Pool as NeonPool, neonConfig } from "@neondatabase/serverless";
-import ws from "ws";
+import { attachDatabasePool } from "@vercel/functions";
 import { env } from "@/lib/env";
 import * as schema from "./schema";
 
@@ -25,9 +23,16 @@ function createDb(): Db {
   if (isLocalUrl(url)) {
     return drizzleNode(new PgPool({ connectionString: url }), { schema });
   }
-  // neon-http는 대화형 트랜잭션이 없으므로 쓰지 않는다. WebSocket Pool을 쓴다.
-  neonConfig.webSocketConstructor = ws;
-  return drizzleNeon(new NeonPool({ connectionString: url }), { schema });
+  // Vercel Fluid는 인스턴스를 살려 두고 요청끼리 전역 풀을 함께 쓴다. 쉬는 사이 DB 쪽에서 끊긴 연결을
+  // 다시 꺼내 쓰면 첫 쿼리가 ECONNRESET으로 실패하므로, 쉬는 연결은 빨리 닫고(idleTimeout)
+  // 함수가 멈추기 전에 풀을 정리하게 attachDatabasePool에 맡긴다(Neon·Vercel 권장 방식: pg TCP 풀).
+  const pool = new PgPool({ connectionString: url, idleTimeoutMillis: 5_000 });
+  // 쉬는 연결이 끊기면 풀이 error를 낸다. 처리하지 않으면 프로세스가 죽으므로 기록만 한다.
+  pool.on("error", (err) => {
+    console.error("[db] 쉬던 연결이 끊겼어요", (err as NodeJS.ErrnoException).code ?? err.name);
+  });
+  if (process.env.VERCEL) attachDatabasePool(pool);
+  return drizzleNode(pool, { schema });
 }
 
 // import 시점이 아니라 처음 쓸 때 연결 객체를 만든다(빌드/테스트에서 연결 부작용 방지).

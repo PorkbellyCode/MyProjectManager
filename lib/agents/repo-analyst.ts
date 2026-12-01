@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "@/lib/db";
 import { groups, repoSnapshots } from "@/lib/db/schema";
 import { runRoleAgent } from "@/lib/ai/run-agent";
-import { classifyAiError } from "@/lib/ai/errors";
+import { classifyAiError, describeAiError } from "@/lib/ai/errors";
 import { redactSecrets } from "@/lib/ai/redact";
 import { getActiveProfile } from "@/lib/agents/profiles";
 import { getRepoSource, RepoSourceError, type RepoFacts, type RepoSource } from "@/lib/repo/source";
@@ -93,12 +93,14 @@ export async function analyzeRepo(db: Db, projectId: string, deps: AnalyzeDeps =
     return { snapshotId, status: "failed" };
   }
 
+  // DB 읽기는 AI 단계 밖에서 한다. 여기서 난 연결 오류는 AI 실패로 기록하지 않고 작업 큐가 다시 시도한다.
+  const projectGroups = await db
+    .select({ id: groups.id, name: groups.name, scopeDescription: groups.scopeDescription })
+    .from(groups)
+    .where(eq(groups.projectId, projectId));
+  const profile = await getActiveProfile(db, projectId, "repo");
+
   try {
-    const projectGroups = await db
-      .select({ id: groups.id, name: groups.name, scopeDescription: groups.scopeDescription })
-      .from(groups)
-      .where(eq(groups.projectId, projectId));
-    const profile = await getActiveProfile(db, projectId, "repo");
     const { output } = await runRoleAgent({
       db,
       profile,
@@ -114,6 +116,7 @@ export async function analyzeRepo(db: Db, projectId: string, deps: AnalyzeDeps =
     const snapshotId = await insertSnapshot(db, { projectId, facts, overview, status: "ok", error: null });
     return { snapshotId, status: "ok" };
   } catch (err) {
+    console.error("[repo.analyze] AI 분석 실패", { projectId, ...describeAiError(err) });
     const snapshotId = await insertSnapshot(db, {
       projectId,
       facts,
