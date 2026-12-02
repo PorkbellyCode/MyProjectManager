@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
+import { seedAnsweredInterview } from "../helpers/interview";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
@@ -58,7 +59,10 @@ describe("AI 검토 결과 평가 (PGlite)", () => {
       actor: await getActorCtx(db, w.project.id, w.req.id),
       target: null,
     });
-    if (withSummary) await summarizeTicket(db, d.id, deps());
+    if (withSummary) {
+      await seedAnsweredInterview(db, d.id);
+      await summarizeTicket(db, d.id, deps());
+    }
     return d.id;
   }
   const latestJudgment = async (ticketId: string) =>

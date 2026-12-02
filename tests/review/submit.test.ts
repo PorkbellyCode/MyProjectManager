@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
+import { seedAnsweredInterview } from "../helpers/interview";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
@@ -17,11 +18,10 @@ import {
 import { APICallError } from "ai";
 import { deleteAiKey } from "@/lib/ai/keys";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
-import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
+import { createDraft, getActorCtx } from "@/lib/tickets/service";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import { answerQuestions, requestReview, runReviewStage, submitTicket, type ReviewDeps } from "@/lib/review/pipeline";
 import { summarizeTicket } from "@/lib/review/summary";
-import { runSilentReview } from "@/lib/review/silent";
 import { handlers } from "@/lib/jobs/handlers";
 
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
@@ -36,8 +36,6 @@ const fakeRun =
   }) as Run;
 const deps = (...outputs: unknown[]): ReviewDeps => ({ runRoleAgent: fakeRun(...outputs) });
 
-const NONE_DEDUP = { candidates: [] };
-const NONE_RESOLVE = { kind: "none", message: "", evidence: [] };
 const NONE_REC = { target: null, reason: "", evidence: [] };
 
 describe("제출, 정리본, 바로 제출 (PGlite)", () => {
@@ -87,11 +85,6 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
       urgency: "high",
       ...over,
     });
-
-  async function submittedOther(title: string) {
-    const t = await draft({ title, authorId: w.req2.id });
-    return performAction(db, { ticketId: t.id, expectedVersion: t.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req2.id) });
-  }
 
   /** 추천까지 끝나 awaiting_requester인 티켓. */
   async function readyTicket(rec: unknown = { target: { kind: "group", groupId: w.group.id }, reason: "화면 문제예요", evidence: [] }) {
@@ -147,12 +140,13 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(ev.to).toEqual({ target: null });
   });
 
-  test("바로 제출(초안): silentReview 작업, 추천 이벤트 없음", async () => {
+  test("바로 제출(초안): AI 작업 없음, ai_note·추천 이벤트 없음", async () => {
     const d = await draft();
     const after = await submit(d, null);
     expect(after.status).toBe("queued");
-    expect((await pendingJobs()).map((j) => [j.kind, j.payload])).toEqual([["ticket.silentReview", { ticketId: d.id }]]);
+    expect(await pendingJobs()).toHaveLength(0);
     expect(await events(d.id, "target_recommendation")).toHaveLength(0);
+    expect(await events(d.id, "ai_note")).toHaveLength(0);
   });
 
   test("AI 검토 중 제출도 성공하고 summarize 작업이 생긴다", async () => {
@@ -285,6 +279,7 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
   test("정리본은 긴급도를 바꾸지 않는다(urgencyNote가 달라도)", async () => {
     const d = await draft({ urgency: "low" });
     await submit(d, null);
+    await seedAnsweredInterview(db, d.id);
     await summarizeTicket(db, d.id, deps({ ...SUMMARY, urgencyNote: "매우 급해 보여요 (urgent)" }));
     const after = await get(d.id);
     expect(after.urgency).toBe("low");
@@ -292,14 +287,14 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(((await summaryOf(d.id)).data as { urgencyNote: string }).urgencyNote).toBe("매우 급해 보여요 (urgent)");
   });
 
-  test("인터뷰 기록이 없으면 original_only + '인터뷰 없이 제출됨'", async () => {
+  test("인터뷰 답변이 없으면 AI를 부르지 않고 정리본도 판단 기록도 만들지 않는다", async () => {
     const d = await draft();
     await submit(d, null);
-    await summarizeTicket(db, d.id, deps({ ...SUMMARY, urgencyNote: null }));
-    const s = await summaryOf(d.id);
-    expect(s.generatedFrom).toBe("original_only");
-    expect(s.markdown).toContain("인터뷰 없이 제출됨");
-    expect(s.markdown).not.toContain("긴급도 참고");
+    const runner = vi.fn();
+    await summarizeTicket(db, d.id, { runRoleAgent: runner as unknown as Run });
+    expect(runner).not.toHaveBeenCalled();
+    expect(await summaryOf(d.id)).toBeUndefined();
+    expect(await judgments(d.id)).toHaveLength(0);
   });
 
   test("제출 전 티켓은 정리하지 않는다", async () => {
@@ -313,6 +308,7 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
   test("정리 실패(401)는 제공자 메시지 대신 고정 문구를 저장한다", async () => {
     const d = await draft();
     await submit(d, { kind: "user", userId: w.dev.id });
+    await seedAnsweredInterview(db, d.id);
     const err = new APICallError({ message: "Incorrect API key provided: sk-proj-****…Ab1c.", url: "https://x", requestBodyValues: {}, statusCode: 401 });
     await expect(summarizeTicket(db, d.id, deps(err))).rejects.toThrow();
     const j = (await judgments(d.id)).at(-1)!;
@@ -324,6 +320,7 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
   test("정리 실패는 판단 failed를 남기고 던진다(작업 재시도), 예전에 요청자가 고친 결과는 다시 쓰지 않는다", async () => {
     const d = await draft();
     const t = await submit(d, { kind: "user", userId: w.dev.id });
+    await seedAnsweredInterview(db, d.id);
     await expect(summarizeTicket(db, d.id, deps(new Error("boom")))).rejects.toThrow("boom");
     expect((await judgments(d.id)).at(-1)).toMatchObject({ role: "summarizer", status: "failed" });
     expect(await summaryOf(d.id)).toBeUndefined();
@@ -336,105 +333,25 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
     expect(t.status).toBe("assigned");
   });
 
-  // ---------- 바로 제출(조용한 검토) ----------
+  // ---------- 바로 제출(AI 검토 없음) ----------
 
-  test("바로 제출: ai_note 이벤트, 검토 턴 0건, 대상 변화 없음, 원문만으로 정리본", async () => {
-    const origin = await submittedOther("로그인 화면 오류");
-    const d = await draft({ title: "로그인 오류" });
-    const t = await submit(d, { kind: "user", userId: w.dev.id });
-    await db.delete(jobs);
-
-    await runSilentReview(
-      db,
-      d.id,
-      deps(
-        { candidates: [{ ticketId: origin.id, reason: "증상이 같아요", differences: "" }] },
-        NONE_RESOLVE,
-        { target: { kind: "group", groupId: w.group.id }, reason: "화면 문제예요", evidence: [] },
-        SUMMARY,
-      ),
-    );
-
-    const notes = await events(d.id, "ai_note");
-    expect(notes.map((n) => (n.to as { note: string }).note)).toEqual(["duplicate_candidates", "target_recommendation"]);
-    expect(notes.every((n) => n.actorKind === "ai" && n.actorId === null)).toBe(true);
-    expect(notes[0].to).toMatchObject({ note: "duplicate_candidates", candidates: [{ ticketId: origin.id, reason: "증상이 같아요" }] });
-    expect(notes[1].to).toMatchObject({ note: "target_recommendation", target: { kind: "group", groupId: w.group.id }, reason: "화면 문제예요" });
-    expect(await turns(d.id)).toHaveLength(0);
-    const after = await get(d.id);
-    expect(after.status).toBe("assigned");
-    expect(after.targetUserId).toBe(w.dev.id);
-    expect(after.targetGroupId).toBeNull();
-    expect(after.version).toBe(t.version);
-    expect(after.urgency).toBe("high");
-    expect((await judgments(d.id)).map((j) => [j.role, j.stage, j.status])).toEqual([
-      ["resolver", "dedup", "ok"],
-      ["resolver", "resolve", "ok"],
-      ["recommender", "recommend", "ok"],
-      ["summarizer", null, "ok"],
-    ]);
-    const s = await summaryOf(d.id);
-    expect(s.generatedFrom).toBe("original_only");
-    expect(s.markdown).toContain("인터뷰 없이 제출됨");
+  test("바로 제출한 티켓: 검토 턴·판단·정리본·ai_note가 모두 없다", async () => {
+    const d = await draft();
+    await submit(d, { kind: "user", userId: w.dev.id });
     expect(await pendingJobs()).toHaveLength(0);
-  });
-
-  test("바로 제출: 해소 근거(유효한 것)도 ai_note로 남는다", async () => {
-    const d = await draft();
-    await submit(d, null);
-    const { domainDocs } = await import("@/lib/db/schema");
-    const [doc] = await db.insert(domainDocs).values({ projectId: w.project.id, title: "정책", body: "로그인은 5회 실패 시 잠겨요" }).returning();
-    await runSilentReview(
-      db,
-      d.id,
-      deps(NONE_DEDUP, { kind: "expected_behavior", message: "정상 동작이에요", evidence: [{ ref: `doc:${doc.id}`, note: "정책" }] }, NONE_REC, SUMMARY),
-    );
-    const notes = await events(d.id, "ai_note");
-    expect(notes.map((n) => (n.to as { note: string }).note)).toEqual(["resolution"]);
-    expect(notes[0].to).toMatchObject({ kind: "expected_behavior", message: "정상 동작이에요" });
-    expect((await get(d.id)).status).toBe("queued");
-  });
-
-  test("바로 제출: 추천 대상이 프로젝트에 없으면 비고에 남기지 않는다", async () => {
-    const d = await draft();
-    await submit(d, null);
-    const outsider = await signUp(w.auth, "silent-out@x.com", "외부");
-    await runSilentReview(db, d.id, deps(NONE_DEDUP, NONE_RESOLVE, { target: { kind: "user", userId: outsider.id }, reason: "r", evidence: [] }, SUMMARY));
-    expect(await events(d.id, "ai_note")).toHaveLength(0);
-  });
-
-  test("바로 제출: 한 단계가 실패해도 나머지와 정리본은 계속된다", async () => {
-    const d = await draft();
-    await submit(d, null);
-    await runSilentReview(db, d.id, deps(new Error("dedup 실패"), NONE_RESOLVE, NONE_REC, SUMMARY));
-    expect((await judgments(d.id)).map((j) => [j.stage, j.status])).toEqual([
-      ["dedup", "failed"],
-      ["resolve", "ok"],
-      ["recommend", "ok"],
-      [null, "ok"],
-    ]);
-    expect(await summaryOf(d.id)).toBeTruthy();
     expect(await turns(d.id)).toHaveLength(0);
+    expect(await judgments(d.id)).toHaveLength(0);
+    expect(await summaryOf(d.id)).toBeUndefined();
+    expect(await events(d.id, "ai_note")).toHaveLength(0);
   });
 
-  test("바로 제출: 정리본 실패로 작업이 재시도돼도 비고는 한 번만 남는다", async () => {
-    const origin = await submittedOther("재시도 원본");
+  test("옛 silentReview 작업이 남아 있어도 핸들러는 아무것도 하지 않는다", async () => {
     const d = await draft();
     await submit(d, null);
-    const dedup = { candidates: [{ ticketId: origin.id, reason: "같아요", differences: "" }] };
-    await expect(runSilentReview(db, d.id, deps(dedup, NONE_RESOLVE, NONE_REC, new Error("summary boom")))).rejects.toThrow("summary boom");
-    expect(await events(d.id, "ai_note")).toHaveLength(1);
-    await runSilentReview(db, d.id, deps(SUMMARY));
-    expect(await events(d.id, "ai_note")).toHaveLength(1);
-    expect(await summaryOf(d.id)).toBeTruthy();
-  });
-
-  test("제출 전 티켓은 바로 제출 검토를 하지 않는다", async () => {
-    const d = await draft();
-    const runner = vi.fn();
-    await runSilentReview(db, d.id, { runRoleAgent: runner as unknown as Run });
-    expect(runner).not.toHaveBeenCalled();
+    await handlers["ticket.silentReview"]!({ ticketId: d.id }, db);
     expect(await events(d.id, "ai_note")).toHaveLength(0);
+    expect(await judgments(d.id)).toHaveLength(0);
+    expect(await summaryOf(d.id)).toBeUndefined();
   });
 
   test("작업 핸들러가 등록돼 있다", () => {

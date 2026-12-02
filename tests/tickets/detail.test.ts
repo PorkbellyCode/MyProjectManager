@@ -3,10 +3,11 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 import { createTestDb } from "../helpers/db";
+import { seedAnsweredInterview } from "../helpers/interview";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
-import { groups, ticketEvents, tickets } from "@/lib/db/schema";
+import { groups, ticketEvents, ticketSummaries, tickets } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getNewTicketContext, getTicketDetail, listTargetOptions } from "@/lib/tickets/detail";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
@@ -77,7 +78,8 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     const mine = await getTicketDetail(db, { projectId: w.project.id, ticketId: w.t.id, userId: w.req.id });
     expect(mine?.ticket.status).toBe("queued");
     expect(mine?.canWithdraw).toBe(true);
-    expect(mine?.summaryPending).toBe(true); // AI 티켓, 정리본 아직 없음
+    // 인터뷰 없이 바로 제출: AI 검토 결과를 기다리지도, 다시 검토를 요청하지도 못한다
+    expect([mine?.hasInterview, mine?.summary, mine?.summaryPending, mine?.canRereview]).toEqual([false, null, false, false]);
     const theirs = await getTicketDetail(db, { projectId: w.project.id, ticketId: w.t.id, userId: w.dev.id });
     expect(theirs?.canWithdraw).toBe(false);
     expect(theirs?.timeline.length).toBeGreaterThan(0);
@@ -88,7 +90,10 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "수정 권한", body: "", category: "defect", urgency: "normal" });
     const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor: await actor(w.req.id) });
     const view = (userId: string) => getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId });
+    expect((await view(w.req.id))?.canRereview).toBe(false); // 인터뷰 없이 제출
+    await seedAnsweredInterview(db, d.id);
     const mine = await view(w.req.id);
+    expect(mine?.hasInterview).toBe(true);
     expect([mine?.canEdit, mine?.canRereview, mine?.ticket.editedAt, mine?.rereviewPending]).toEqual(["author", true, null, false]);
     expect(mine?.summarizerReady).toBe(true);
     const lead = await view(w.lead.id);
@@ -98,6 +103,21 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     await performAction(db, { ticketId: d.id, expectedVersion: q.version, action: { type: "claim" }, actor: await actor(w.lead.id) });
     const after = await view(w.req.id);
     expect([after?.canEdit, after?.canRereview]).toEqual([null, true]); // 진행 중: 수정은 불가, 다시 검토는 가능
+  });
+
+  test("인터뷰 답변이 있으면 정리본을 기다리고, 예전 original_only 정리본은 숨긴다", async () => {
+    const actor = await getActorCtx(db, w.project.id, w.req.id);
+    const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "옛 요약", body: "", category: "defect", urgency: "normal" });
+    await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor });
+    await db.insert(ticketSummaries).values({ ticketId: d.id, markdown: "> 인터뷰 없이 제출됨\n\n옛 정리본", data: {}, generatedFrom: "original_only" });
+    const legacy = await getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId: w.req.id });
+    expect([legacy?.hasInterview, legacy?.summary, legacy?.summaryPending, legacy?.canRereview]).toEqual([false, null, false, false]);
+
+    const d2 = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "인터뷰함", body: "", category: "defect", urgency: "normal" });
+    await performAction(db, { ticketId: d2.id, expectedVersion: d2.version, action: { type: "submit", target: null }, actor });
+    await seedAnsweredInterview(db, d2.id);
+    const withIv = await getTicketDetail(db, { projectId: w.project.id, ticketId: d2.id, userId: w.req.id });
+    expect([withIv?.hasInterview, withIv?.summary, withIv?.summaryPending, withIv?.canRereview]).toEqual([true, null, true, true]);
   });
 
   test("처리 패널: 개발자는 '안 하기로 함' 대신 제안, lead는 직접. 중복 후보·AI 추천을 미리 채운다", async () => {

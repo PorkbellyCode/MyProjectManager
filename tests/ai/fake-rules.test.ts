@@ -127,14 +127,17 @@ describe("가짜 AI 규칙 표(MPM_FAKE_AI=1, R3)", () => {
     expect(s.markdown).not.toContain("인터뷰 없이 제출됨");
   });
 
-  test("바로 제출하면 조용한 검토 뒤 정리본에 '인터뷰 없이 제출됨'", async () => {
-    useRules();
+  test("바로 제출하면 AI를 부르지 않고 정리본도 만들지 않는다", async () => {
+    const calls: unknown[] = [];
+    setFakeResponder((ctx) => {
+      calls.push(ctx);
+      return respondWithRules(ctx, db);
+    });
     const { t, actor } = await newTicket("문구 바꿔 주세요", "알림 설명이 길어요");
     await submitTicket(db, { ticketId: t.id, expectedVersion: t.version, actor, target: null });
     await drain();
-    const [s] = await db.select().from(ticketSummaries).where(eq(ticketSummaries.ticketId, t.id));
-    expect(s.generatedFrom).toBe("original_only");
-    expect(s.markdown).toContain("> 인터뷰 없이 제출됨");
+    expect(calls).toHaveLength(0);
+    expect(await db.select().from(ticketSummaries).where(eq(ticketSummaries.ticketId, t.id))).toHaveLength(0);
     expect((await get(t.id)).status).toBe("queued");
   });
 

@@ -3,7 +3,6 @@ import type { Handler } from "./queue";
 import type { JobKind } from "@/lib/db/schema";
 import { analyzeRepo } from "@/lib/agents/repo-analyst";
 import { runReviewStage } from "@/lib/review/pipeline";
-import { runSilentReview } from "@/lib/review/silent";
 import { summarizeTicket } from "@/lib/review/summary";
 
 const repoAnalyzePayload = z.object({ projectId: z.string().uuid() });
@@ -15,7 +14,6 @@ const reviewStagePayload = z.object({
 });
 
 const summarizePayload = z.object({ ticketId: z.string().uuid(), version: z.number().int().optional(), force: z.boolean().optional() });
-const silentPayload = z.object({ ticketId: z.string().uuid() });
 
 // 작업 종류별 핸들러 레지스트리.
 export const handlers: Partial<Record<JobKind, Handler>> = {
@@ -30,7 +28,6 @@ export const handlers: Partial<Record<JobKind, Handler>> = {
     const { ticketId, force } = summarizePayload.parse(payload);
     await summarizeTicket(db, ticketId, {}, { force });
   },
-  "ticket.silentReview": async (payload, db) => {
-    await runSilentReview(db, silentPayload.parse(payload).ticketId);
-  },
+  // 인터뷰 없이 제출한 티켓은 AI 검토를 하지 않는다. 예전에 쌓인 작업이 남아 있을 수 있어 종류만 유지한다.
+  "ticket.silentReview": async () => {},
 };

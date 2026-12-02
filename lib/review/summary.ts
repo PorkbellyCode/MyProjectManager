@@ -17,7 +17,8 @@ import { insertJudgment, invoke, ticketPrompt, type JudgmentBase, type ReviewDep
 import { getRequiredFields, loadAnswered, renderAnswered } from "@/lib/review/records";
 
 /**
- * 제출된 티켓의 AI 검토 결과(요약)를 만든다(요청자 원문 + 인터뷰 답변). 인터뷰 기록이 있으면 `interview`, 없으면 `original_only`.
+ * 제출된 티켓의 AI 검토 결과(요약)를 만든다(요청자 원문 + 인터뷰 답변). 인터뷰 답이 하나도 없으면 아무것도 하지 않는다
+ * (예전 `original_only` 결과는 데이터로만 남고 화면에 보이지 않는다).
  * - 마크다운은 코드가 만든다. 모델은 요약과 항목 값만 답한다.
  * - 채움률은 코드가 계산하고, "모르겠어요"로 답한 항목은 "알 수 없음", 목록에 없는 항목은 버린다.
  * - 긴급도는 `urgencyNote` 참고 문구로만 남고 티켓의 긴급도는 건드리지 않는다.
@@ -35,7 +36,9 @@ export async function summarizeTicket(
   if (existing?.editedAt && !opts.force) return;
 
   const answered = await loadAnswered(db, ticketId);
-  const generatedFrom = answered.length > 0 ? ("interview" as const) : ("original_only" as const);
+  // 인터뷰 답이 없으면 원문을 다시 옮겨 적을 뿐이라 AI를 부르지 않는다(형준 결정 2026-12-02).
+  if (answered.length === 0) return;
+  const generatedFrom = "interview" as const;
   const fields = await getRequiredFields(db, t.projectId, t.category);
   const profile = await getActiveProfile(db, t.projectId, "summarizer");
   const base: JudgmentBase = {

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
+import { seedAnsweredInterview } from "../helpers/interview";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import { ForbiddenError } from "@/lib/access";
@@ -52,7 +53,8 @@ describe("AI 다시 검토 (PGlite)", () => {
     await db.delete(jobs);
   });
 
-  async function submitted(target: Target = null) {
+  /** 기본은 인터뷰 답변이 있는 제출 티켓. withInterview=false면 초안에서 바로 제출한 티켓. */
+  async function submitted(target: Target = null, withInterview = true) {
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "제목", body: "본문", category: "defect", urgency: "normal" });
     const t = await performAction(db, {
       ticketId: d.id,
@@ -60,6 +62,7 @@ describe("AI 다시 검토 (PGlite)", () => {
       action: { type: "submit", target },
       actor: await getActorCtx(db, w.project.id, w.req.id),
     });
+    if (withInterview) await seedAnsweredInterview(db, t.id);
     await db.delete(notifications).where(eq(notifications.ticketId, t.id)); // 제출 알림은 이 시험의 관심사가 아니다
     return t;
   }
@@ -137,13 +140,23 @@ describe("AI 다시 검토 (PGlite)", () => {
     await enableAi(db, w.project.id, w.lead.id); // 이후 테스트를 위해 키 복구
   });
 
-  test("결과가 없던 티켓: 다시 검토가 처음 결과를 만든다(original_only)", async () => {
+  test("인터뷰 없이 제출한 티켓은 다시 검토를 요청할 수 없다(작업·이벤트 없음)", async () => {
+    const t = await submitted(null, false);
+    const err = await requestRereview(db, { ticketId: t.id, actorId: w.req.id }).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenError);
+    expect(err.message).toBe("AI 인터뷰를 거친 티켓만 다시 검토할 수 있어요.");
+    expect(await queued(t.id)).toHaveLength(0);
+    const evs = await db.select().from(ticketEvents).where(and(eq(ticketEvents.ticketId, t.id), eq(ticketEvents.type, "rereview_requested")));
+    expect(evs).toHaveLength(0);
+  });
+
+  test("결과가 없던 티켓: 다시 검토가 처음 결과를 만든다(interview)", async () => {
     const t = await submitted();
     expect(await summaryOf(t.id)).toBeUndefined();
     await requestRereview(db, { ticketId: t.id, actorId: w.req.id });
     await summarizeTicket(db, t.id, { runRoleAgent: runner() }, { force: true });
     const s = await summaryOf(t.id);
-    expect(s.generatedFrom).toBe("original_only");
+    expect(s.generatedFrom).toBe("interview");
     expect(s.markdown).toContain("새 요약이에요.");
   });
 

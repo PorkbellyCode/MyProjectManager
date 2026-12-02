@@ -15,6 +15,7 @@ import type { Urgency } from "@/lib/db/schema/tickets";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import { seedDemo } from "@/lib/demo/seed";
 import { DEMO_PROJECT_NAME, DEMO_REPO_URL } from "@/lib/demo/seed-data";
+import { seedAnsweredInterview } from "../../tests/helpers/interview";
 import { addMember, makeProject, signUp } from "../../tests/helpers/world";
 import { E2E_DATABASE_URL, E2E_DB_NAME, E2E_PORT, PG_ADMIN_URL, e2eEnv } from "./env";
 
@@ -132,7 +133,7 @@ export async function resetPreferences(): Promise<void> {
 
 /**
  * 테스트용 티켓: 요청자(req)가 쓰고 서비스로 바로 제출한다(R4, 작업 큐를 거치지 않는다).
- * `recommend`가 있으면 조용한 검토가 남기는 대상 추천 비고(ai_note)를 같은 모양으로 남긴다.
+ * `recommend`가 있으면 AI 검토가 남기는 대상 추천 비고(ai_note)를 같은 모양으로 남긴다.
  */
 export async function seedTicket(input: {
   title: string;
@@ -163,12 +164,14 @@ export async function seedTicket(input: {
       action: { type: "submit", target: input.target },
       actor: await getActorCtx(db, seed.demoProject.id, seed.req.id),
     });
-    // 작업 큐를 거치지 않았으므로 정리본도 바로 둔다(없으면 상세 화면이 정리본을 기다리며 1.5초마다 새로 고친다).
+    // 인터뷰에 답한 티켓만 AI 검토 결과(정리본)가 있다. 작업 큐를 거치지 않았으므로 답변 기록과 정리본을 바로 둔다
+    // (정리본이 없으면 상세 화면이 정리본을 기다리며 1.5초마다 새로 고친다).
+    await seedAnsweredInterview(db, d.id);
     await db.insert(ticketSummaries).values({
       ticketId: d.id,
-      markdown: `## 증상\n${input.title}\n\n> 인터뷰 없이 제출됨`,
+      markdown: `## 증상\n${input.title}`,
       data: { fillRate: 0.4 },
-      generatedFrom: "original_only",
+      generatedFrom: "interview",
       // 앱 코드와 같은 시계(JS)로 찍는다: E2E 데이터베이스의 시간대가 UTC가 아니면 DB 기본값(now())은 어긋난다.
       createdAt: new Date(),
     });
