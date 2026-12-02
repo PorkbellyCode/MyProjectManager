@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { ForbiddenError, getMembership } from "@/lib/access";
 import { aiJudgments, jobs, ticketEvents, tickets } from "@/lib/db/schema";
+import { loadAnswered } from "@/lib/review/records";
 import { listAiKeys } from "@/lib/ai/keys";
 import { getActiveProfile, MissingProfileError } from "@/lib/agents/profiles";
 import { enqueue } from "@/lib/jobs/queue";
@@ -40,6 +41,8 @@ export async function requestRereview(db: Db, input: { ticketId: string; actorId
     if (!(m.role === "lead" || t.authorId === input.actorId)) throw new ForbiddenError("요청자나 리드만 다시 검토할 수 있어요.");
     if (!canRereviewStatus(t.status)) throw new ForbiddenError("제출된 티켓만 다시 검토할 수 있어요. 끝난 티켓은 안 돼요.");
     if (!(await summarizerReady(tx, t.projectId))) throw new AiUnavailableError("AI 검토에는 AI API 키가 필요해요.");
+    if ((await loadAnswered(tx, t.id)).length === 0)
+      throw new ForbiddenError("AI 인터뷰를 거친 티켓만 다시 검토할 수 있어요.");
 
     // 같은 티켓의 동시 요청이 둘 다 통과하지 않도록 티켓 단위로 직렬화한다.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"rereview:" + t.id}))`);

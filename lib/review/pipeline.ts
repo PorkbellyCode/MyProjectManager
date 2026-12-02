@@ -637,7 +637,8 @@ export async function answerQuestions(db: Db, input: AnswerBase & { answers: Ans
 /**
  * 제출. draft·ai_reviewing·awaiting_requester 어디서든 가능하다(AI는 제출을 막지 않는다).
  * - 추천 카드가 있었다면 이벤트 `target_recommendation`에 추천 대상과 최종 선택을 둘 다 남긴다.
- * - AI를 쓸 수 있는 티켓만 후속 작업을 만든다: 초안에서 바로 낸 제출은 조용한 검토(`ticket.silentReview`), 검토를 거친 제출은 정리본(`ticket.summarize`).
+ * - AI를 쓸 수 있고 AI 검토를 거친 제출만 AI 검토 결과(`ticket.summarize`)를 만든다.
+ *   초안에서 바로 낸 제출은 AI를 부르지 않는다(형준 결정 2026-12-02: 바로 제출에는 AI 검토를 돌리지 않는다).
  * - 검토 중에 제출하면 진행 중인 작업의 결과는 version 확인에서 버려진다.
  */
 export async function submitTicket(db: Db, input: AnswerBase & { target: Target }): Promise<Ticket> {
@@ -669,10 +670,7 @@ export async function submitTicket(db: Db, input: AnswerBase & { target: Target 
       if (!rec.respondedAt) await respond(tx, rec.id, { target });
     }
 
-    if (aiReady) {
-      if (before.status === "draft") await enqueue(tx, "ticket.silentReview", { ticketId: t.id });
-      else await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
-    }
+    if (aiReady && before.status !== "draft") await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
     return t;
   });
   if (aiReady) kickJobs();

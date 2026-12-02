@@ -14,6 +14,7 @@ import type { Target } from "./targets";
 import { getTimeline, type TimelineItem } from "./timeline";
 import { canSeeTicket, isSubmittedStatus } from "./visibility";
 import { isEditableStatus } from "./edit";
+import { loadAnswered } from "@/lib/review/records";
 import { canRereviewStatus, hasActiveSummarizeJob, lastSummarizeFailure, summarizerReady } from "@/lib/review/rereview";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -142,6 +143,8 @@ export type TicketDetail = {
   canEdit: "author" | "lead" | null;
   /** "AI 다시 검토"를 요청할 수 있는가(작성자·리드, 종결·철회 전 제출된 티켓). */
   canRereview: boolean;
+  /** AI 인터뷰에 답한 적이 있다. 없으면 AI 검토 결과를 만들지도 보여주지도 않는다. */
+  hasInterview: boolean;
   /** summarizer 제공자 키가 있는가(없으면 다시 검토 대신 키 안내). */
   summarizerReady: boolean;
   timeline: TimelineItem[];
@@ -244,6 +247,7 @@ export async function getTicketDetail(
     if (r) refs[r.id] = r;
   }
 
+  const hasInterview = (await loadAnswered(db, t.id)).length > 0;
   const summaryFailure =
     rereviewPending || !isSubmittedStatus(t.status) ? null : await lastSummarizeFailure(db, t.id, summaryRow?.createdAt ?? null);
   const feedback: SummaryFeedback = summaryRow ? await getSummaryFeedback(db, t.id, input.userId) : { judgmentId: null, up: 0, down: 0, mine: null };
@@ -281,7 +285,7 @@ export async function getTicketDetail(
     people: dir.people,
     groups: dir.groups,
     openTurn,
-    summary: summaryRow
+    summary: summaryRow && summaryRow.generatedFrom === "interview"
       ? {
           markdown: summaryRow.markdown,
           generatedFrom: summaryRow.generatedFrom,
@@ -291,11 +295,12 @@ export async function getTicketDetail(
         }
       : null,
     feedback,
-    summaryPending: !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
+    summaryPending: hasInterview && !summaryRow && t.aiAvailable && isSubmittedStatus(t.status) && Date.now() - t.updatedAt.getTime() < SUMMARY_WAIT_MS,
     rereviewPending: rereviewPending && isSubmittedStatus(t.status),
     summaryFailure,
     canEdit: isEditableStatus(t.status) ? (isAuthor ? "author" : m.role === "lead" ? "lead" : null) : null,
-    canRereview: (isAuthor || m.role === "lead") && canRereviewStatus(t.status),
+    canRereview: hasInterview && (isAuthor || m.role === "lead") && canRereviewStatus(t.status),
+    hasInterview,
     summarizerReady: hasSummarizer,
     timeline,
     linkedRefs: ((resolveEvent?.to as { linkedRefs?: unknown } | null)?.linkedRefs as string[] | undefined)?.filter((r) => typeof r === "string") ?? [],

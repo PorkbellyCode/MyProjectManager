@@ -194,7 +194,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
           {t.status === "resolved" && d.viewer.isAuthor && (
             <ConfirmCard projectId={d.project.id} ticketId={t.id} version={t.version} linkedRefs={d.linkedRefs} repoUrl={d.project.repoUrl} />
           )}
-          {submitted && (d.summary || t.aiAvailable || rereviewable) && (
+          {submitted && (d.summary || (t.aiAvailable && d.hasInterview) || rereviewable) && (
             <SummaryPanel
               summary={d.summary}
               provider={summaryProvider}
