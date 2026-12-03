@@ -3,6 +3,7 @@ import { createTestDb } from "../helpers/db";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { addMember, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
+import { NO_TARGET } from "@/lib/tickets/targets";
 import { ForbiddenError } from "@/lib/access";
 import type { Db } from "@/lib/db";
 import { notifications, ticketEvents, tickets } from "@/lib/db/schema";
@@ -58,15 +59,15 @@ describe("ticket list views (PGlite)", () => {
     ({ db, close } = await createTestDb());
     w = await world(db);
     t = {};
-    t.feQueue = await submitted(w.req, "프론트 큐", { kind: "group", groupId: w.gFe.id }, "high");
-    t.beQueue = await submitted(w.req, "백엔드 큐", { kind: "group", groupId: w.gBe.id }, "urgent");
-    t.leadQueue = await submitted(w.req, "리드 큐", null, "low");
-    t.feAssigned = await submitted(w.req2, "프론트에게 배정", { kind: "user", userId: w.fe.id });
-    const claimed = await submitted(w.req, "프론트가 진행", { kind: "group", groupId: w.gFe.id });
+    t.feQueue = await submitted(w.req, "프론트 큐", { groupId: w.gFe.id, userId: null }, "high");
+    t.beQueue = await submitted(w.req, "백엔드 큐", { groupId: w.gBe.id, userId: null }, "urgent");
+    t.leadQueue = await submitted(w.req, "리드 큐", NO_TARGET, "low");
+    t.feAssigned = await submitted(w.req2, "프론트에게 배정", { groupId: null, userId: w.fe.id });
+    const claimed = await submitted(w.req, "프론트가 진행", { groupId: w.gFe.id, userId: null });
     t.feWorking = await act(claimed, { type: "claim" }, w.fe);
-    const done = await act(await act(await submitted(w.req, "확인 대기 건", { kind: "group", groupId: w.gFe.id }), { type: "claim" }, w.fe), { type: "resolve" }, w.fe);
+    const done = await act(await act(await submitted(w.req, "확인 대기 건", { groupId: w.gFe.id, userId: null }), { type: "claim" }, w.fe), { type: "resolve" }, w.fe);
     t.resolved = done;
-    const closedBase = await act(await submitted(w.req2, "끝난 건", { kind: "group", groupId: w.gFe.id }), { type: "claim" }, w.fe);
+    const closedBase = await act(await submitted(w.req2, "끝난 건", { groupId: w.gFe.id, userId: null }), { type: "claim" }, w.fe);
     t.closed = await act(closedBase, { type: "close", reason: "wont_do" }, w.lead);
     t.reqDraft = await draft(w.req, "요청자 초안");
     // R24: 제출되지 않은 채 철회된 티켓과 검토 중인 티켓(req2). req2 본인 말고는 어디에도 보이지 않는다.
@@ -163,7 +164,7 @@ describe("ticket list views (PGlite)", () => {
       ticketId: t.leadQueue.id,
       actorKind: "ai",
       type: "ai_note",
-      to: { note: "target_recommendation", target: { kind: "group", groupId: g.id }, reason: "범위가 맞아요" },
+      to: { note: "target_recommendation", target: { groupId: g.id, userId: null }, reason: "범위가 맞아요" },
     });
     let row = (await listTickets(db, { projectId: w.project.id, userId: w.lead.id, view: "lead" })).rows[0];
     expect(row.aiNote).toEqual({ kind: "recommendation", targetLabel: "임시", reason: "범위가 맞아요" });

@@ -6,7 +6,7 @@ import type { Category, Urgency } from "@/lib/db/schema";
 import { emitNotifications } from "@/lib/notifications/emit";
 import { ConflictError, TicketNotFoundError, type Ticket } from "./service";
 import { placeByTarget } from "./state-machine";
-import { validateTarget, type Target } from "./targets";
+import { targetOf, validateTarget, type Target } from "./targets";
 
 /** 제출 뒤 아무도 맡기 전(큐 대기·배정됨)까지만 고칠 수 있다. 진행 중부터는 댓글로. */
 export const EDITABLE_STATUSES = ["queued", "assigned"] as const;
@@ -29,11 +29,7 @@ export type TicketEditPatch = {
   urgency?: Urgency;
 };
 
-const targetOf = (t: Pick<Ticket, "targetUserId" | "targetGroupId">): Target =>
-  t.targetUserId ? { kind: "user", userId: t.targetUserId } : t.targetGroupId ? { kind: "group", groupId: t.targetGroupId } : null;
-
-const sameTarget = (a: Target, b: Target) =>
-  a === null || b === null ? a === b : a.kind === b.kind && (a.kind === "user" ? a.userId === (b as typeof a).userId : a.groupId === (b as typeof a).groupId);
+const sameTarget = (a: Target, b: Target) => a.groupId === b.groupId && a.userId === b.userId;
 
 /**
  * 제출된 티켓의 내용을 고친다(트랜잭션).
@@ -85,10 +81,10 @@ export async function editTicket(
     if (patch.target !== undefined && !sameTarget(patch.target, targetOf(cur))) {
       const target = await validateTarget(tx, cur.projectId, patch.target);
       Object.assign(set, placeByTarget(target));
-      from.targetUserId = cur.targetUserId;
       from.targetGroupId = cur.targetGroupId;
-      to.targetUserId = target?.kind === "user" ? target.userId : null;
-      to.targetGroupId = target?.kind === "group" ? target.groupId : null;
+      from.assigneeId = cur.assigneeId;
+      to.targetGroupId = target.groupId;
+      to.assigneeId = target.userId;
       targetChanged = true;
     }
     const contentChanged = Object.keys(to).length > 0;

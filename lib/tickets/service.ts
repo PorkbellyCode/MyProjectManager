@@ -5,9 +5,9 @@ import { groupMembers, groups, ticketEvents, ticketSubscriptions, tickets } from
 import type { Category, Urgency } from "@/lib/db/schema";
 import { getAiReadiness } from "@/lib/ai/readiness";
 import { canTriage, getPermissions } from "@/lib/permissions";
-import { emitNotifications } from "@/lib/notifications/emit";
+import { emitNotifications, notifyUsers } from "@/lib/notifications/emit";
 import { applyAction, TransitionError, type ActorCtx, type TicketAction } from "./state-machine";
-import { validateTarget, type Target } from "./targets";
+import { NO_TARGET, validateTarget, type Target } from "./targets";
 import { parseLinkedRefs } from "./linked-refs";
 import { isSubmittedStatus } from "./visibility";
 
@@ -48,11 +48,8 @@ export async function getActorCtx(db: Db, projectId: string, userId: string): Pr
   return { userId, role: m.role, groupIds: rows.map((r) => r.id), permissions: await getPermissions(db, projectId, userId) };
 }
 
-/** 대상 칸에 쓸 값(사람/그룹/없음). */
-const targetColumns = (target: Target) => ({
-  targetUserId: target?.kind === "user" ? target.userId : null,
-  targetGroupId: target?.kind === "group" ? target.groupId : null,
-});
+/** 대상 칸에 쓸 값(담당 그룹·담당자). */
+const targetColumns = (target: Target) => ({ targetGroupId: target.groupId, assigneeId: target.userId });
 
 /** 구독 추가(멱등). */
 export async function subscribe(db: Db, ticketId: string, userId: string): Promise<void> {
@@ -73,7 +70,7 @@ export async function createDraft(
 ): Promise<Ticket> {
   const m = await getMembership(db, input.projectId, input.authorId);
   if (!m) throw new ForbiddenError("이 프로젝트의 멤버가 아니에요.");
-  const target = input.target === undefined ? null : await validateTarget(db, input.projectId, input.target);
+  const target = input.target === undefined ? NO_TARGET : await validateTarget(db, input.projectId, input.target);
   return db.transaction(async (tx) => {
     // 같은 프로젝트의 동시 생성이 같은 번호를 잡지 않도록 프로젝트 단위로 직렬화한다.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.projectId}))`);
@@ -166,6 +163,10 @@ export async function performAction(
       await carrySubscribersToOrigin(tx, cur.id, updated.duplicateOfId);
     }
     await emitNotifications(tx, event, updated);
+    // 수락 전 담당자에게서 다른 사람이 가져갔으면 원래 담당자에게 알린다.
+    if (action.type === "claim" && cur.assigneeId && cur.assigneeId !== actor.userId) {
+      await notifyUsers(tx, [cur.assigneeId], event, updated, "claimed_from");
+    }
     return updated;
   });
 }
@@ -270,8 +271,7 @@ export async function proposeWontDo(
     const [cur] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
     if (!cur) throw new TicketNotFoundError();
     const m = await getMembership(tx, cur.projectId, input.actorId);
-    const isAssignee =
-      cur.assigneeId === input.actorId || (cur.status === "assigned" && cur.targetUserId === input.actorId);
+    const isAssignee = cur.assigneeId === input.actorId;
     if (!m || m.role === "requester" || !isAssignee) throw new ForbiddenError("담당자만 제안할 수 있어요.");
     if (!["assigned", "in_progress", "on_hold"].includes(cur.status)) {
       throw new ForbiddenError("지금 상태에서는 제안할 수 없어요.");

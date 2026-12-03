@@ -38,7 +38,7 @@ async function write(page: Page, text: string) {
 test("작성 → 수정 → (수정됨) → 삭제(2단계) → 삭제된 댓글이에요 · 개수 감소 / 리드는 남의 댓글 삭제 / 남의 댓글에는 수정·삭제 없음", async ({ browser }) => {
   test.setTimeout(120_000);
   const seed = readSeed();
-  const t = await seedTicket({ title: "댓글 수정 삭제 시험이에요", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "댓글 수정 삭제 시험이에요", target: { groupId: seed.groups.frontend.id, userId: null } });
 
   const dev = await as(browser, "dev");
   await dev.page.goto(detail(t.id));

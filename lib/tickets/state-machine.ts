@@ -48,12 +48,11 @@ export type ActorCtx = {
  * 상태 기계가 보는 티켓의 모양.
  * `lastAssigneeId`는 선택 필드: `reopenClosed`가 "이전 담당자"를 알아야 하는데
  * 이 함수는 DB를 조회하지 않으므로, 호출자(서비스)가 종결 직전 담당자
- * (ticket_events에서 구한 값)를 넣어 준다. 없으면 assigneeId(close가 비우지 않음)를 쓰고, 그것도 없으면 리드 큐로 돌아간다.
+ * (ticket_events에서 구한 값)를 넣어 준다. 없으면 assigneeId(close가 비우지 않음)를 쓰고, 그것도 없으면 담당 그룹(없으면 미배정) 큐로 돌아간다.
  */
 export type TicketShape = {
   status: TicketStatus;
   authorId: string;
-  targetUserId: string | null;
   targetGroupId: string | null;
   assigneeId: string | null;
   lastAssigneeId?: string | null;
@@ -61,7 +60,6 @@ export type TicketShape = {
 
 export type TicketPatch = Partial<{
   status: TicketStatus;
-  targetUserId: string | null;
   targetGroupId: string | null;
   assigneeId: string | null;
   withdrawKind: WithdrawKind | null;
@@ -88,39 +86,27 @@ const DEFAULT_MESSAGES: Record<TransitionErrorCode, string> = {
   reason_required: "사유를 적어 주세요.",
 };
 
-/** 대상 → 상태·대상 필드. 사람은 `assigned`, 그룹/null은 `queued`. */
+/** 대상 → 상태·대상 필드. 담당자가 있으면 `assigned`(수락 전), 없으면 `queued`. 담당 그룹은 그대로 둔다. */
 export function placeByTarget(target: Target): TicketPatch {
-  if (target === null) {
-    return { status: "queued", targetUserId: null, targetGroupId: null };
-  }
-  if (target.kind === "user") {
-    return { status: "assigned", targetUserId: target.userId, targetGroupId: null, assigneeId: null };
-  }
-  return { status: "queued", targetGroupId: target.groupId, targetUserId: null };
+  return target.userId
+    ? { status: "assigned", targetGroupId: target.groupId, assigneeId: target.userId }
+    : { status: "queued", targetGroupId: target.groupId, assigneeId: null };
 }
 
 // ---------- 주체 판별 ----------
 
 const isStaff = (a: ActorCtx) => a.role === "lead" || a.role === "developer";
 const isLead = (a: ActorCtx) => a.role === "lead" && a.userId !== null;
-/** 티켓 분류 권한: 리드 큐 대상 지정, "안 하기로 함" 종결. 리드이거나 tickets.triage를 받은 개발자. */
+/** 티켓 분류 권한: 미배정 티켓 배정, "안 하기로 함" 종결. 리드이거나 tickets.triage를 받은 개발자. */
 const canTriage = (a: ActorCtx) => a.userId !== null && hasTriage(a);
 const isSystem = (a: ActorCtx) => a.role === "system";
 const isAuthor = (t: TicketShape, a: ActorCtx) => a.userId !== null && a.userId === t.authorId;
-/** 지정된 대상 사람(assigned 상태에서만 의미가 있다). */
-const isTargetPerson = (t: TicketShape, a: ActorCtx) =>
-  isStaff(a) && t.status === "assigned" && a.userId !== null && a.userId === t.targetUserId;
-/**
- * R1: "담당자" = assigneeId, 또는 assigned 상태에서의 targetUserId.
- */
-const isAssignee = (t: TicketShape, a: ActorCtx) =>
-  isStaff(a) &&
-  a.userId !== null &&
-  (a.userId === t.assigneeId || (t.status === "assigned" && a.userId === t.targetUserId));
+/** R1: "담당자" = assigneeId. assigned 상태면 아직 수락 전인 담당자다. */
+const isAssignee = (t: TicketShape, a: ActorCtx) => isStaff(a) && a.userId !== null && a.userId === t.assigneeId;
 const isGroupMember = (t: TicketShape, a: ActorCtx) =>
   isStaff(a) && t.targetGroupId !== null && a.groupIds.includes(t.targetGroupId);
-const isLeadQueue = (t: TicketShape) =>
-  t.status === "queued" && t.targetGroupId === null && t.targetUserId === null;
+/** 미배정: 담당 그룹도 담당자도 없는 큐 대기. */
+const isUnassigned = (t: TicketShape) => t.status === "queued" && t.targetGroupId === null && t.assigneeId === null;
 
 // ---------- 종결 사유별 허용 주체 ----------
 
@@ -199,7 +185,7 @@ export const TRANSITIONS: Table = {
   accept: [
     {
       from: ["assigned"],
-      who: isTargetPerson,
+      who: isAssignee,
       apply: (_t, a) => ({ status: "in_progress", assigneeId: a.userId }),
     },
   ],
@@ -212,17 +198,23 @@ export const TRANSITIONS: Table = {
       apply: (_t, a) => ({ status: "in_progress", assigneeId: a.userId }),
     },
     {
-      // 리드 큐: lead만(분류 권한은 가져가기를 주지 않는다)
+      // 미배정: 개발자·리드 누구나
       from: ["queued"],
-      when: isLeadQueue,
-      who: (_t, a) => isLead(a),
+      when: isUnassigned,
+      who: (_t, a) => isStaff(a) && a.userId !== null,
+      apply: (_t, a) => ({ status: "in_progress", assigneeId: a.userId }),
+    },
+    {
+      // 배정됐지만 아직 수락 전: 같은 그룹원 또는 lead가 가져가면 담당자가 바뀐다(본인은 accept).
+      from: ["assigned"],
+      who: (t, a) => !isAssignee(t, a) && (isGroupMember(t, a) || isLead(a)),
       apply: (_t, a) => ({ status: "in_progress", assigneeId: a.userId }),
     },
   ],
   assignTarget: [
     {
       from: ["queued"],
-      when: isLeadQueue,
+      when: isUnassigned,
       who: (_t, a) => canTriage(a),
       apply: (_t, _a, x) => placeByTarget(x.target),
     },
@@ -231,12 +223,9 @@ export const TRANSITIONS: Table = {
     {
       from: ["assigned", "queued", "in_progress"],
       who: (t, a) =>
-        isLead(a) ||
-        isTargetPerson(t, a) ||
-        (t.status === "in_progress" && isAssignee(t, a)) ||
-        (t.status === "queued" && isGroupMember(t, a)),
+        isLead(a) || isAssignee(t, a) || (t.status === "queued" && isGroupMember(t, a)),
       check: (x) => needReason(x.reason, "이관 사유를 적어 주세요."),
-      apply: (_t, _a, x) => ({ ...placeByTarget(x.target), assigneeId: null }),
+      apply: (_t, _a, x) => placeByTarget(x.target),
     },
   ],
   hold: [
@@ -287,8 +276,7 @@ export const TRANSITIONS: Table = {
       from: ["closed"],
       who: (_t, a) => isLead(a),
       apply: (t) => ({
-        ...placeByTarget(prev(t) ? { kind: "user", userId: prev(t)! } : null),
-        assigneeId: null,
+        ...placeByTarget({ groupId: t.targetGroupId, userId: prev(t) ?? null }),
         closeReason: null,
         closeNote: null,
         duplicateOfId: null,

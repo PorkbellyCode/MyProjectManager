@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { getNewTicketContext, getTicketDetail, listTargetOptions } from "@/lib/tickets/detail";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
   let db: Db;
@@ -74,7 +75,7 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     expect(draft?.viewer.isAuthor).toBe(true);
     expect(draft?.canWithdraw).toBe(false);
     expect(draft?.summaryPending).toBe(false);
-    await performAction(db, { ticketId: w.t.id, expectedVersion: w.t.version, action: { type: "submit", target: null }, actor: await getActorCtx(db, w.project.id, w.req.id) });
+    await performAction(db, { ticketId: w.t.id, expectedVersion: w.t.version, action: { type: "submit", target: NO_TARGET }, actor: await getActorCtx(db, w.project.id, w.req.id) });
     const mine = await getTicketDetail(db, { projectId: w.project.id, ticketId: w.t.id, userId: w.req.id });
     expect(mine?.ticket.status).toBe("queued");
     expect(mine?.canWithdraw).toBe(true);
@@ -88,7 +89,7 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
   test("수정·다시 검토 권한: 작성자는 전부, 리드는 대상 제외 수정, 개발자는 없음, 맡은 뒤엔 수정 불가", async () => {
     const actor = (id: string) => getActorCtx(db, w.project.id, id);
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "수정 권한", body: "", category: "defect", urgency: "normal" });
-    const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor: await actor(w.req.id) });
+    const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: NO_TARGET }, actor: await actor(w.req.id) });
     const view = (userId: string) => getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId });
     expect((await view(w.req.id))?.canRereview).toBe(false); // 인터뷰 없이 제출
     await seedAnsweredInterview(db, d.id);
@@ -108,13 +109,13 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
   test("인터뷰 답변이 있으면 정리본을 기다리고, 예전 original_only 정리본은 숨긴다", async () => {
     const actor = await getActorCtx(db, w.project.id, w.req.id);
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "옛 요약", body: "", category: "defect", urgency: "normal" });
-    await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor });
+    await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: NO_TARGET }, actor });
     await db.insert(ticketSummaries).values({ ticketId: d.id, markdown: "> 인터뷰 없이 제출됨\n\n옛 정리본", data: {}, generatedFrom: "original_only" });
     const legacy = await getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId: w.req.id });
     expect([legacy?.hasInterview, legacy?.summary, legacy?.summaryPending, legacy?.canRereview]).toEqual([false, null, false, false]);
 
     const d2 = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "인터뷰함", body: "", category: "defect", urgency: "normal" });
-    await performAction(db, { ticketId: d2.id, expectedVersion: d2.version, action: { type: "submit", target: null }, actor });
+    await performAction(db, { ticketId: d2.id, expectedVersion: d2.version, action: { type: "submit", target: NO_TARGET }, actor });
     await seedAnsweredInterview(db, d2.id);
     const withIv = await getTicketDetail(db, { projectId: w.project.id, ticketId: d2.id, userId: w.req.id });
     expect([withIv?.hasInterview, withIv?.summary, withIv?.summaryPending, withIv?.canRereview]).toEqual([true, null, true, true]);
@@ -124,12 +125,12 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     const actor = (id: string) => getActorCtx(db, w.project.id, id);
     const [g] = await db.select().from(groups).limit(1);
     const origin = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "원본", body: "", category: "defect", urgency: "normal" });
-    await performAction(db, { ticketId: origin.id, expectedVersion: origin.version, action: { type: "submit", target: null }, actor: await actor(w.req.id) });
+    await performAction(db, { ticketId: origin.id, expectedVersion: origin.version, action: { type: "submit", target: NO_TARGET }, actor: await actor(w.req.id) });
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "같은 증상", body: "", category: "defect", urgency: "normal" });
-    const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: null }, actor: await actor(w.req.id) });
+    const q = await performAction(db, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: NO_TARGET }, actor: await actor(w.req.id) });
     await db.insert(ticketEvents).values([
       { ticketId: d.id, actorKind: "ai", type: "ai_note", to: { note: "duplicate_candidates", candidates: [{ ticketId: origin.id, number: origin.number, title: "원본", reason: "같아요" }] } },
-      { ticketId: d.id, actorKind: "ai", type: "ai_note", to: { note: "target_recommendation", target: { kind: "group", groupId: g.id }, reason: "범위" } },
+      { ticketId: d.id, actorKind: "ai", type: "ai_note", to: { note: "target_recommendation", target: { groupId: g.id, userId: null }, reason: "범위" } },
     ]);
     const asLead = await getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId: w.lead.id });
     expect(asLead?.actions).toEqual(expect.arrayContaining(["claim", "assignTarget", "transfer", "close"]));
@@ -137,9 +138,9 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     expect(asLead?.canProposeWontDo).toBe(false);
     expect(asLead?.canSetUrgency).toBe(true);
     expect(asLead?.duplicateCandidate).toMatchObject({ id: origin.id, number: origin.number });
-    expect(asLead?.aiRecommendation).toMatchObject({ target: { kind: "group", groupId: g.id }, reason: "범위" });
+    expect(asLead?.aiRecommendation).toMatchObject({ target: { groupId: g.id, userId: null }, reason: "범위" });
 
-    await performAction(db, { ticketId: d.id, expectedVersion: q.version, action: { type: "assignTarget", target: { kind: "user", userId: w.dev.id } }, actor: await actor(w.lead.id) });
+    await performAction(db, { ticketId: d.id, expectedVersion: q.version, action: { type: "assignTarget", target: { groupId: null, userId: w.dev.id } }, actor: await actor(w.lead.id) });
     const asDev = await getTicketDetail(db, { projectId: w.project.id, ticketId: d.id, userId: w.dev.id });
     expect(asDev?.actions).toContain("accept");
     expect(asDev?.closeReasons).not.toContain("wont_do");

@@ -60,7 +60,6 @@ export const tickets = pgTable(
     body: text("body").notNull().default(""),
     category: text("category").$type<Category>().notNull(),
     urgency: text("urgency").$type<Urgency>().notNull().default("normal"),
-    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "set null" }),
     targetGroupId: uuid("target_group_id").references(() => groups.id, { onDelete: "set null" }),
     assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
     status: text("status").$type<TicketStatus>().notNull().default("draft"),

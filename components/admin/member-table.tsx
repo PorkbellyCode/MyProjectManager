@@ -368,7 +368,7 @@ function MemberTr({ m, columnIds, ctx }: { m: MemberTableRow; columnIds: string[
             title={self ? "나는 제외할 수 없어요" : `${m.name}님을 프로젝트에서 제외`}
             className="pointer-coarse:size-11"
             onClick={() => {
-              if (window.confirm(`${m.name}님을 프로젝트에서 제외할까요? 맡고 있던 티켓은 리드 큐로 옮겨져요.`))
+              if (window.confirm(`${m.name}님을 프로젝트에서 제외할까요? 맡고 있던 티켓은 담당자 없이 다시 큐로 돌아가요.`))
                 void execute(() => removeMemberAction(projectId, { userId: m.userId }), { success: "프로젝트에서 제외했어요." });
             }}
           >

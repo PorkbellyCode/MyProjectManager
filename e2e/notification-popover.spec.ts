@@ -19,7 +19,7 @@ const unreadCount = async (page: Page) => Number(/(\d+)건/.exec((await bell(pag
 
 test("종을 누르면 이동 없이 팝오버가 열리고, 알림을 누르면 읽고 티켓으로 가며, 전체 보기와 Esc가 동작한다", async ({ page }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "팝오버로 열어 보는 알림 시험", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "팝오버로 열어 보는 알림 시험", target: { groupId: seed.groups.frontend.id, userId: null } });
   await loginFe(page);
   const before = await unreadCount(page);
   expect(before).toBeGreaterThan(0);
@@ -50,7 +50,7 @@ test("종을 누르면 이동 없이 팝오버가 열리고, 알림을 누르면
 
 test("모두 읽음은 읽지 않은 알림을 모두 읽음으로 바꾸고 비활성이 된다", async ({ page }) => {
   const seed = readSeed();
-  await seedTicket({ title: "모두 읽음 시험 티켓", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  await seedTicket({ title: "모두 읽음 시험 티켓", target: { groupId: seed.groups.frontend.id, userId: null } });
   await loginFe(page);
   await bell(page).click();
   const readAll = popover(page).getByRole("button", { name: "모두 읽음" });
@@ -62,7 +62,7 @@ test("모두 읽음은 읽지 않은 알림을 모두 읽음으로 바꾸고 비
 
 test("불러오기에 실패하면 안내와 다시 시도가 나오고, 다시 시도하면 목록이 뜬다", async ({ page }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "다시 시도 시험 티켓", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "다시 시도 시험 티켓", target: { groupId: seed.groups.frontend.id, userId: null } });
   await loginFe(page);
   await page.route("**/api/notifications", (route) => route.fulfill({ status: 500, body: "{}" }));
   await bell(page).click();
@@ -108,8 +108,8 @@ test("새 알림 토스트의 보기를 누르면 팝오버가 열린다", async
 
 test("알림 하나를 읽음으로 표시하고 지울 수 있고, 알림 화면에서 읽은 알림을 한꺼번에 지운다", async ({ page }) => {
   const seed = readSeed();
-  const a = await seedTicket({ title: "읽음 표시 시험 알림", target: { kind: "group", groupId: seed.groups.frontend.id } });
-  const b = await seedTicket({ title: "삭제 시험 알림", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const a = await seedTicket({ title: "읽음 표시 시험 알림", target: { groupId: seed.groups.frontend.id, userId: null } });
+  const b = await seedTicket({ title: "삭제 시험 알림", target: { groupId: seed.groups.frontend.id, userId: null } });
   await loginFe(page);
   const before = await unreadCount(page);
 

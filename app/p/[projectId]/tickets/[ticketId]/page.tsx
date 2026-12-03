@@ -148,7 +148,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
   const submitted = isSubmittedStatus(t.status);
   const options = { people: d.people, groups: d.groups };
   const target = describeTarget(t.target, options);
-  const assignee = t.assigneeId ? (d.people.find((p) => p.id === t.assigneeId)?.name ?? "알 수 없음") : null;
+  const assignee = target.person;
   const author = d.people.find((p) => p.id === t.authorId)?.name ?? "알 수 없음";
   const summaryProvider = d.timeline.findLast((i) => i.kind === "judgment" && i.data.role === "summarizer")?.actor.provider ?? d.project.provider;
   const waitingSummary = d.summaryPending || d.rereviewPending;
@@ -179,8 +179,7 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
               {URGENCY_LABEL[t.urgency]}
             </span>
             <span className="text-muted-text">
-              {target.kind === "lead" ? "리드 큐" : target.label}
-              {assignee && ` · ${assignee}`}
+              {[target.group, assignee].filter(Boolean).join(" · ") || "미배정"}
             </span>
             <a href="#ticket-info" className="ml-auto text-[13px] text-brand underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
               {staff ? "처리 · 정보로" : "정보로"}
@@ -279,18 +278,16 @@ function TicketView({ d, traceBase }: { d: TicketDetail; traceBase: string | nul
             </dd>
           </div>
           <div className="flex flex-col gap-1.5">
-            <dt className="text-xs text-faint">담당 대상</dt>
-            <dd className="text-sm font-medium">
-              {target.kind === "lead" ? "리드 큐" : target.label}
-              {target.kind === "group" && <span className="ml-1.5 text-xs font-normal text-faint">그룹</span>}
-            </dd>
+            <dt className="text-xs text-faint">담당 그룹</dt>
+            <dd className={target.group ? "text-sm font-medium" : "text-sm text-faint"}>{target.group ?? "없음"}</dd>
           </div>
-          {assignee && (
-            <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
               <dt className="text-xs text-faint">담당자</dt>
-              <dd className="text-sm font-medium">{assignee}</dd>
-            </div>
-          )}
+              <dd className={assignee ? "text-sm font-medium" : "text-sm text-faint"}>
+                {assignee ?? "없음"}
+                {assignee && t.status === "assigned" && <span className="ml-1.5 text-xs font-normal text-faint">수락 전</span>}
+              </dd>
+          </div>
           <div className="flex flex-col gap-1.5">
             <dt className="text-xs text-faint">긴급도</dt>
             <dd className="flex items-center gap-2 text-sm font-medium">

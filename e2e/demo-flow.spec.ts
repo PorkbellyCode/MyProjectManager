@@ -81,7 +81,7 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
   // 준비 카드: 추천 그룹 "AI 기능"을 확인하고 제출
   const ready = req.page.getByRole("region", { name: "제출 준비" });
   await expect(ready).toBeVisible(AI_WAIT);
-  await expect(ready.getByRole("combobox", { name: "담당 대상" })).toContainText("AI 기능");
+  await expect(ready.getByRole("combobox", { name: "담당 그룹" })).toContainText("AI 기능");
   await expect(ready.getByText("'AI 기능' 그룹")).toBeVisible();
   await ready.getByRole("button", { name: "제출", exact: true }).click();
   await expect(ticketStatus(req.page)).toHaveText("큐 대기");
@@ -102,9 +102,12 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
   await expect(comments(ai.page).getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
 
   // 요청자: 알림(새 댓글)
-  await req.page.goto("/notifications");
+  // 댓글 저장(서버)이 끝나기 전에 알림 페이지를 열 수 있어, 보일 때까지 다시 연다.
   const note = req.page.getByRole("link", { name: /요약 결과가 이상해요/ }).filter({ hasText: "새 댓글이 있어요" }).first();
-  await expect(note).toBeVisible();
+  await expect(async () => {
+    await req.page.goto("/notifications");
+    await expect(note).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await note.click();
   await req.page.waitForURL(/\/tickets\/[0-9a-f-]{36}$/);
 
@@ -155,7 +158,7 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
 
   await card.getByRole("button", { name: "그대로 제출" }).click();
   await expect(ticketStatus(qa.page)).toHaveText("큐 대기");
-  await expect(qa.page.getByRole("complementary", { name: "티켓 정보" }).getByText("리드 큐")).toBeVisible();
+  await expect(qa.page.getByRole("complementary", { name: "티켓 정보" }).getByText("없음", { exact: true })).toHaveCount(2);
 
   // 리드: 리드 큐에 있고, 첫 티켓의 타임라인에 검토 턴·판단·배정·댓글·종결이 모두 있다
   const lead = await as(browser, "lead");

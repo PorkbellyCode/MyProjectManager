@@ -182,7 +182,7 @@ async function seedHistoricalTicket(
     t = await performAction(db, { ticketId: t.id, expectedVersion: t.version, action, actor: await getActorCtx(db, projectId, ids[who]) });
   };
 
-  if (t.status === "draft") await act(h.author, { type: "submit", target: { kind: "group", groupId: groupIds[h.group] } });
+  if (t.status === "draft") await act(h.author, { type: "submit", target: { groupId: groupIds[h.group], userId: null } });
   if (t.status === "queued") await act(h.assignee, { type: "claim" });
 
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(comments).where(eq(comments.ticketId, t.id));

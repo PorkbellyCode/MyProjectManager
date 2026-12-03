@@ -78,7 +78,7 @@ describe("addComment (PGlite)", () => {
 
   test("작성자 댓글 → 담당자(claim한 개발자)와 구독자만 알림, 작성자 본인 제외", async () => {
     const t = await draft();
-    const sub1 = await act(t, { type: "submit", target: { kind: "group", groupId: w.g.id } }, w.req);
+    const sub1 = await act(t, { type: "submit", target: { groupId: w.g.id, userId: null } }, w.req);
     const claimed = await act(sub1, { type: "claim" }, w.dev);
     expect(claimed.assigneeId).toBe(w.dev.id);
     await subscribe(db, t.id, w.sub.id);
@@ -89,7 +89,7 @@ describe("addComment (PGlite)", () => {
 
   test("R1: assigned 상태에서는 지정된 대상 사람이 담당자로 알림을 받는다", async () => {
     const t = await draft();
-    await act(t, { type: "submit", target: { kind: "user", userId: w.dev.id } }, w.req);
+    await act(t, { type: "submit", target: { groupId: null, userId: w.dev.id } }, w.req);
     await subscribe(db, t.id, w.sub.id);
     // submit 알림은 kind가 달라 걸러진다
     await addComment(db, { ticketId: t.id, authorId: w.req.id, body: "확인 부탁해요" });
@@ -98,7 +98,7 @@ describe("addComment (PGlite)", () => {
 
   test("담당자가 댓글을 달면 요청자와 구독자가 받고 담당자 본인은 제외", async () => {
     const t = await draft();
-    const s1 = await act(t, { type: "submit", target: { kind: "group", groupId: w.g.id } }, w.req);
+    const s1 = await act(t, { type: "submit", target: { groupId: w.g.id, userId: null } }, w.req);
     await act(s1, { type: "claim" }, w.dev);
     await subscribe(db, t.id, w.sub.id);
     await addComment(db, { ticketId: t.id, authorId: w.dev.id, body: "확인 중이에요" });

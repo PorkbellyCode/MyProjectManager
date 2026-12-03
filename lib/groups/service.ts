@@ -69,7 +69,7 @@ export async function deleteGroup(db: Db, groupId: string, actorId?: string): Pr
     if (ids.length) {
       await tx
         .update(tickets)
-        .set({ targetGroupId: null, targetUserId: null, version: sql`${tickets.version} + 1`, updatedAt: new Date() })
+        .set({ targetGroupId: null, version: sql`${tickets.version} + 1`, updatedAt: new Date() })
         .where(inArray(tickets.id, ids));
       await tx.insert(ticketEvents).values(
         ids.map((ticketId) => ({

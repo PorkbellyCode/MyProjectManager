@@ -24,7 +24,7 @@ import {
   setUrgency,
   subscribe,
 } from "@/lib/tickets/service";
-import { InvalidTargetError } from "@/lib/tickets/targets";
+import { InvalidTargetError, NO_TARGET } from "@/lib/tickets/targets";
 import { InvalidLinkedRefError } from "@/lib/tickets/linked-refs";
 import { TransitionError, type ActorCtx, type TicketAction } from "@/lib/tickets/state-machine";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
@@ -84,7 +84,7 @@ describe("ticket service (PGlite)", () => {
     performAction(db, { ticketId: t.id, expectedVersion: t.version, action, actor: await ctx(u) });
   const submitted = async (author: U, target: Parameters<typeof createDraft>[1]["target"]) => {
     const d = await createDraft(db, draftInput(w.project.id, author.id));
-    return act(d, { type: "submit", target: target ?? null }, author);
+    return act(d, { type: "submit", target: target ?? NO_TARGET }, author);
   };
 
   beforeAll(async () => {
@@ -120,7 +120,7 @@ describe("ticket service (PGlite)", () => {
     test("프로젝트 멤버가 아니면 거부, 잘못된 대상은 InvalidTargetError", async () => {
       await expect(createDraft(db, draftInput(w.project.id, w.outsider.id))).rejects.toThrow();
       await expect(
-        createDraft(db, draftInput(w.project.id, w.req.id, { target: { kind: "user", userId: w.outsider.id } })),
+        createDraft(db, draftInput(w.project.id, w.req.id, { target: { groupId: null, userId: w.outsider.id } })),
       ).rejects.toBeInstanceOf(InvalidTargetError);
     });
     test("동시에 만들어도 번호가 겹치지 않는다", async () => {
@@ -132,7 +132,7 @@ describe("ticket service (PGlite)", () => {
   describe("performAction", () => {
     test("동작마다 이벤트 1행, version+1, updatedAt 갱신", async () => {
       const d = await createDraft(db, draftInput(w.project.id, w.req.id));
-      const t1 = await act(d, { type: "submit", target: { kind: "group", groupId: w.g1.id } }, w.req);
+      const t1 = await act(d, { type: "submit", target: { groupId: w.g1.id, userId: null } }, w.req);
       expect(t1).toMatchObject({ status: "queued", targetGroupId: w.g1.id, version: 1 });
       expect(t1.updatedAt.getTime()).toBeGreaterThanOrEqual(d.updatedAt.getTime());
       const t2 = await act(t1, { type: "claim" }, w.dev1);
@@ -148,7 +148,7 @@ describe("ticket service (PGlite)", () => {
     });
 
     test("expectedVersion이 낡으면 ConflictError(정확한 문구), 아무것도 쓰지 않는다", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       await act(t, { type: "claim" }, w.dev1);
       const before = (await events(t.id)).length;
       const err = await act(t, { type: "claim" }, w.dev2).catch((e) => e);
@@ -158,7 +158,7 @@ describe("ticket service (PGlite)", () => {
     });
 
     test("동시에 그룹 큐 claim하면 한 명만 성공", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const rs = await Promise.allSettled(
         [w.dev1, w.dev2].map((a) => act(t, { type: "claim" }, a)),
       );
@@ -170,7 +170,7 @@ describe("ticket service (PGlite)", () => {
     });
 
     test("상태 기계 거부는 TransitionError로 그대로 올라오고 롤백된다", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       await expect(act(t, { type: "claim" }, w.dev3)).rejects.toBeInstanceOf(TransitionError); // 다른 그룹
       await expect(act(t, { type: "claim" }, w.req)).rejects.toBeInstanceOf(TransitionError);
       const [row] = await db.select().from(tickets).where(eq(tickets.id, t.id));
@@ -190,14 +190,14 @@ describe("ticket service (PGlite)", () => {
 
     test("submit/assignTarget/transfer의 대상은 validateTarget을 통과해야 한다", async () => {
       const d = await createDraft(db, draftInput(w.project.id, w.req.id));
-      await expect(act(d, { type: "submit", target: { kind: "group", groupId: w.otherProject.id } }, w.req)).rejects.toBeInstanceOf(InvalidTargetError);
-      await expect(act(d, { type: "submit", target: { kind: "user", userId: w.outsider.id } }, w.req)).rejects.toBeInstanceOf(InvalidTargetError);
-      const q = await act(d, { type: "submit", target: null }, w.req);
-      await expect(act(q, { type: "assignTarget", target: { kind: "user", userId: w.req.id } }, w.lead)).rejects.toBeInstanceOf(InvalidTargetError);
-      const a = await act(q, { type: "assignTarget", target: { kind: "user", userId: w.dev1.id } }, w.lead);
-      expect(a).toMatchObject({ status: "assigned", targetUserId: w.dev1.id });
+      await expect(act(d, { type: "submit", target: { groupId: w.otherProject.id, userId: null } }, w.req)).rejects.toBeInstanceOf(InvalidTargetError);
+      await expect(act(d, { type: "submit", target: { groupId: null, userId: w.outsider.id } }, w.req)).rejects.toBeInstanceOf(InvalidTargetError);
+      const q = await act(d, { type: "submit", target: NO_TARGET }, w.req);
+      await expect(act(q, { type: "assignTarget", target: { groupId: null, userId: w.req.id } }, w.lead)).rejects.toBeInstanceOf(InvalidTargetError);
+      const a = await act(q, { type: "assignTarget", target: { groupId: null, userId: w.dev1.id } }, w.lead);
+      expect(a).toMatchObject({ status: "assigned", assigneeId: w.dev1.id });
       await expect(
-        act(a, { type: "transfer", target: { kind: "user", userId: w.outsider.id }, reason: "x" }, w.dev1),
+        act(a, { type: "transfer", target: { groupId: null, userId: w.outsider.id }, reason: "x" }, w.dev1),
       ).rejects.toBeInstanceOf(InvalidTargetError);
       const [row] = await db.select().from(tickets).where(eq(tickets.id, a.id));
       expect(row.version).toBe(a.version);
@@ -206,15 +206,15 @@ describe("ticket service (PGlite)", () => {
     test("프로젝트에서 빠진 사람 대상은 거부", async () => {
       const gone = await signUp(createAuth(db), "gone@example.com", "빠짐");
       const d = await createDraft(db, draftInput(w.project.id, w.req.id));
-      await expect(act(d, { type: "submit", target: { kind: "user", userId: gone.id } }, w.req)).rejects.toThrow("대상이 이 프로젝트에 없어요");
+      await expect(act(d, { type: "submit", target: { groupId: null, userId: gone.id } }, w.req)).rejects.toThrow("대상이 이 프로젝트에 없어요");
     });
 
     test("reopenClosed는 닫기 전 담당자 리스트로 돌려보낸다(assigneeId 폴백)", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const p = await act(t, { type: "claim" }, w.dev1);
       const c = await act(p, { type: "close", reason: "other", note: "정리" }, w.lead);
       const r = await act(c, { type: "reopenClosed" }, w.lead);
-      expect(r).toMatchObject({ status: "assigned", targetUserId: w.dev1.id, assigneeId: null });
+      expect(r).toMatchObject({ status: "assigned", assigneeId: w.dev1.id });
     });
   });
 
@@ -222,10 +222,10 @@ describe("ticket service (PGlite)", () => {
     test("그룹 큐로 제출하면 그룹원 전원 알림, 작성자 제외", async () => {
       // 작성자가 그룹원(dev1)인 경우: 본인은 빠지고 dev2만
       const d = await createDraft(db, draftInput(w.project.id, w.dev1.id));
-      const t = await act(d, { type: "submit", target: { kind: "group", groupId: w.g1.id } }, w.dev1);
+      const t = await act(d, { type: "submit", target: { groupId: w.g1.id, userId: null } }, w.dev1);
       expect(await notifiedUsers(t.id, "submit")).toEqual([w.dev2.id]);
       // 요청자가 제출하면 그룹원 전원
-      const t2 = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t2 = await submitted(w.req, { groupId: w.g1.id, userId: null });
       expect(await notifiedUsers(t2.id, "submit")).toEqual([w.dev1.id, w.dev2.id].sort());
       const [n] = await db.select().from(notifications).where(eq(notifications.ticketId, t2.id));
       expect(n.readAt).toBeNull();
@@ -248,17 +248,17 @@ describe("ticket service (PGlite)", () => {
       }
     });
     test("사람 대상 → 그 사람, 리드 큐 → lead 전원", async () => {
-      const t = await submitted(w.req, { kind: "user", userId: w.dev3.id });
+      const t = await submitted(w.req, { groupId: null, userId: w.dev3.id });
       expect(await notifiedUsers(t.id)).toEqual([w.dev3.id]);
-      const q = await submitted(w.req, null);
+      const q = await submitted(w.req, NO_TARGET);
       expect(await notifiedUsers(q.id)).toEqual([w.lead.id, w.lead2.id].sort());
       // lead가 제출자일 때는 자기 제외
       const d = await createDraft(db, draftInput(w.project.id, w.lead.id));
-      const q2 = await act(d, { type: "submit", target: null }, w.lead);
+      const q2 = await act(d, { type: "submit", target: NO_TARGET }, w.lead);
       expect(await notifiedUsers(q2.id)).toEqual([w.lead2.id]);
     });
     test("resolve: 형식이 틀린 linkedRefs는 InvalidLinkedRefError로 거부하고 티켓은 그대로다, SHA는 소문자로", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const c = await act(t, { type: "claim" }, w.dev1);
       for (const bad of [["pr:abc"], ["commit:xyz1234"], ["javascript:alert(1)"], ["ticket:../../admin"], Array.from({ length: 11 }, (_, i) => `pr:${i + 1}`)]) {
         await expect(act(c, { type: "resolve", linkedRefs: bad }, w.dev1)).rejects.toBeInstanceOf(InvalidLinkedRefError);
@@ -272,7 +272,7 @@ describe("ticket service (PGlite)", () => {
     });
 
     test("accept/claim/hold/resume → 작성자, resolve → 작성자+구독자, reopen → 담당자, close → 작성자+담당자+구독자", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       await subscribe(db, t.id, w.lead2.id);
       await subscribe(db, t.id, w.lead2.id); // 멱등
       expect(await db.select().from(ticketSubscriptions).where(and(eq(ticketSubscriptions.ticketId, t.id), eq(ticketSubscriptions.userId, w.lead2.id)))).toHaveLength(1);
@@ -294,8 +294,17 @@ describe("ticket service (PGlite)", () => {
       expect(await notifiedUsers(t.id, "close")).toEqual([w.dev1.id, w.lead2.id, w.req.id].sort());
       expect(cl.status).toBe("closed");
     });
+    test("배정됨 티켓을 같은 그룹원이 가져가면: 원래 담당자에게 claimed_from, 요청자에게 claim, 진행중이면 거부", async () => {
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: w.dev1.id });
+      expect(t).toMatchObject({ status: "assigned", assigneeId: w.dev1.id });
+      const c = await act(t, { type: "claim" }, w.dev2);
+      expect(c).toMatchObject({ status: "in_progress", assigneeId: w.dev2.id });
+      expect(await notifiedUsers(t.id, "claimed_from")).toEqual([w.dev1.id]);
+      expect(await notifiedUsers(t.id, "claim")).toEqual([w.req.id]);
+      await expect(act(c, { type: "claim" }, w.dev1)).rejects.toBeInstanceOf(TransitionError);
+    });
     test("accept → 작성자", async () => {
-      const t = await submitted(w.req, { kind: "user", userId: w.dev3.id });
+      const t = await submitted(w.req, { groupId: null, userId: w.dev3.id });
       await act(t, { type: "accept" }, w.dev3);
       expect(await notifiedUsers(t.id, "accept")).toEqual([w.req.id]);
     });
@@ -303,10 +312,10 @@ describe("ticket service (PGlite)", () => {
 
   describe("중복 종결", () => {
     test("작성자와 구독자가 원본 티켓 구독자가 된다", async () => {
-      const orig = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const orig = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const author2 = await signUp(createAuth(db), "author2@example.com", "작성자2");
       await addMember(createAuth(db), w.orgId, author2.id, "requester");
-      const dupT = await submitted(author2, { kind: "group", groupId: w.g1.id });
+      const dupT = await submitted(author2, { groupId: w.g1.id, userId: null });
       await subscribe(db, dupT.id, w.dev3.id);
       const c = await act(dupT, { type: "claim" }, w.dev1);
       await act(c, { type: "close", reason: "duplicate", duplicateOfId: orig.id }, w.dev1);
@@ -316,7 +325,7 @@ describe("ticket service (PGlite)", () => {
       expect(row).toMatchObject({ status: "closed", closeReason: "duplicate", duplicateOfId: orig.id });
     });
     test("원본이 없거나 다른 프로젝트이거나 자기 자신이면 명확한 에러", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const c = await act(t, { type: "claim" }, w.dev1);
       const foreign = await createDraft(db, draftInput(w.otherProject.id, w.outsider.id));
       for (const id of ["00000000-0000-0000-0000-000000000000", "not-a-uuid", foreign.id, t.id]) {
@@ -327,7 +336,7 @@ describe("ticket service (PGlite)", () => {
       expect(row.version).toBe(c.version);
     });
     test("R24: 제출되지 않은 티켓(초안·검토 중·철회)은 중복 원본이 될 수 없고 구독도 옮겨지지 않는다", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const c = await act(t, { type: "claim" }, w.dev1);
       const draft = await createDraft(db, draftInput(w.project.id, w.req.id));
       const reviewing = await createDraft(db, draftInput(w.project.id, w.req.id));
@@ -347,19 +356,19 @@ describe("ticket service (PGlite)", () => {
 
   describe("setUrgency", () => {
     test("사람이 바꾸면 이벤트 urgency_changed, version+1", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const u = await setUrgency(db, { ticketId: t.id, to: "urgent", actorId: w.lead.id });
       expect(u).toMatchObject({ urgency: "urgent", version: t.version + 1 });
       const ev = (await events(t.id)).find((e) => e.type === "urgency_changed")!;
       expect(ev).toMatchObject({ actorId: w.lead.id, actorKind: "user", from: { urgency: "normal" }, to: { urgency: "urgent" } });
     });
     test("작성자는 제출 후에도 바꿀 수 있다(R11)", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const u = await setUrgency(db, { ticketId: t.id, to: "low", actorId: w.req.id });
       expect(u).toMatchObject({ urgency: "low", version: t.version + 1 });
     });
     test("개발자(작성자 아님)·작성자 아닌 요청자·비멤버는 거부, 같은 값이면 변화 없음", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       await expect(setUrgency(db, { ticketId: t.id, to: "high", actorId: w.dev1.id })).rejects.toBeInstanceOf(ForbiddenError);
       const auth = createAuth(db);
       const req2 = await signUp(auth, "req2@example.com", "요청자2");
@@ -370,7 +379,7 @@ describe("ticket service (PGlite)", () => {
       expect(same.version).toBe(t.version);
     });
     test("종결된 티켓은 작성자도 바꿀 수 없다", async () => {
-      const t = await submitted(w.req, null);
+      const t = await submitted(w.req, NO_TARGET);
       const c = await act(t, { type: "close", reason: "other", note: "정리" }, w.lead);
       await expect(setUrgency(db, { ticketId: c.id, to: "high", actorId: w.req.id })).rejects.toBeInstanceOf(ForbiddenError);
     });
@@ -382,7 +391,7 @@ describe("ticket service (PGlite)", () => {
 
   describe("proposeWontDo", () => {
     test("담당자만, 상태 그대로, lead 전원 알림(본인 제외)", async () => {
-      const t = await submitted(w.req, { kind: "group", groupId: w.g1.id });
+      const t = await submitted(w.req, { groupId: w.g1.id, userId: null });
       const c = await act(t, { type: "claim" }, w.dev1);
       await expect(proposeWontDo(db, { ticketId: t.id, actorId: w.dev2.id, reason: "x" })).rejects.toThrow();
       await expect(proposeWontDo(db, { ticketId: t.id, actorId: w.dev1.id, reason: "  " })).rejects.toThrow();
@@ -393,7 +402,7 @@ describe("ticket service (PGlite)", () => {
       expect(await notifiedUsers(t.id, "wont_do_proposed")).toEqual([w.lead.id, w.lead2.id].sort());
     });
     test("담당자가 리드이면 다른 lead에게만", async () => {
-      const t = await submitted(w.req, null);
+      const t = await submitted(w.req, NO_TARGET);
       const c = await act(t, { type: "claim" }, w.lead);
       await proposeWontDo(db, { ticketId: c.id, actorId: w.lead.id, reason: "안 함" });
       expect(await notifiedUsers(t.id, "wont_do_proposed")).toEqual([w.lead2.id]);
@@ -418,11 +427,11 @@ describe("ticket service (PGlite)", () => {
     test("그룹 삭제 시 대기 티켓은 리드 큐로, 이벤트 group_deleted", async () => {
       const g = await upsertGroup(db, { projectId: w.project.id, name: "곧삭제", scopeDescription: "", repoTags: [] });
       await setGroupMembers(db, g.id, [w.dev3.id]);
-      const waiting = await submitted(w.req, { kind: "group", groupId: g.id });
-      const active = await act(await submitted(w.req, { kind: "group", groupId: g.id }), { type: "claim" }, w.dev3);
+      const waiting = await submitted(w.req, { groupId: g.id, userId: null });
+      const active = await act(await submitted(w.req, { groupId: g.id, userId: null }), { type: "claim" }, w.dev3);
       await deleteGroup(db, g.id, w.lead.id);
       const [row] = await db.select().from(tickets).where(eq(tickets.id, waiting.id));
-      expect(row).toMatchObject({ status: "queued", targetGroupId: null, targetUserId: null, version: waiting.version + 1 });
+      expect(row).toMatchObject({ status: "queued", targetGroupId: null, assigneeId: null, version: waiting.version + 1 });
       const ev = (await events(waiting.id)).find((e) => e.type === "group_deleted")!;
       expect(ev).toMatchObject({ actorId: w.lead.id });
       expect(ev.from).toMatchObject({ targetGroupId: g.id });
@@ -456,7 +465,7 @@ describe.skipIf(!hasPg)("낙관적 잠금: 진짜 Postgres에서의 경쟁", () 
       const t = await performAction(db, {
         ticketId: d.id,
         expectedVersion: d.version,
-        action: { type: "submit", target: { kind: "group", groupId: w.g1.id } },
+        action: { type: "submit", target: { groupId: w.g1.id, userId: null } },
         actor: await getActorCtx(db, w.project.id, w.req.id),
       });
       const actors: ActorCtx[] = [

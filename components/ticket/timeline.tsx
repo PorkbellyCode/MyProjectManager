@@ -25,6 +25,7 @@ import { TicketChip } from "./ticket-chip";
 import { StatusBadge, TagBadge } from "./status-badge";
 import { CommentItem } from "./comment-item";
 import { AiReviewFold, HistorySection } from "./timeline-fold";
+import { toTarget } from "@/lib/tickets/target-label";
 
 type Ctx = {
   projectId: string;
@@ -75,18 +76,20 @@ const STAGE_READY_TEXT: Record<string, string> = {
   recommend: "제출 준비가 됐어요",
 };
 
+/** 이벤트 from/to의 대상 이름. 지금 형식(targetGroupId + assigneeId)과 옛 형식(targetUserId)을 다 읽는다. */
 function targetName(to: Record<string, unknown> | null | undefined, ctx: Ctx): string {
-  const userId = to?.targetUserId as string | null | undefined;
+  const userId = (to?.assigneeId ?? to?.targetUserId) as string | null | undefined;
   const groupId = to?.targetGroupId as string | null | undefined;
-  if (userId) return ctx.people.find((p) => p.id === userId)?.name ?? "알 수 없는 사람";
-  if (groupId) return `${ctx.groups.find((g) => g.id === groupId)?.name ?? "삭제된 그룹"} 그룹`;
-  return "리드 큐";
+  const parts = [
+    groupId && `${ctx.groups.find((g) => g.id === groupId)?.name ?? "삭제된 그룹"} 그룹`,
+    userId && (ctx.people.find((p) => p.id === userId)?.name ?? "알 수 없는 사람"),
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "미배정";
 }
 
 function recTargetName(t: unknown, ctx: Ctx): string {
-  const x = t as { kind?: string; userId?: string; groupId?: string } | null;
-  if (!x) return "리드 큐";
-  return targetName(x.kind === "user" ? { targetUserId: x.userId } : { targetGroupId: x.groupId }, ctx);
+  const x = toTarget(t);
+  return targetName({ targetGroupId: x.groupId, assigneeId: x.userId }, ctx);
 }
 
 function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
@@ -127,7 +130,7 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "claim":
       return row("가져갔어요");
     case "assignTarget":
-      return row(`대상을 정했어요 → ${targetName(to, ctx)}`);
+      return row(`담당을 정했어요 → ${targetName(to, ctx)}`);
     case "transfer":
       return row(`이관했어요 → ${targetName(to, ctx)}`, { note: reason && { label: "메모", text: reason.text } });
     case "hold":
@@ -179,19 +182,19 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
     case "wont_do_proposed":
       return row("안 하기로 하자고 제안했어요", { note: reason });
     case "group_deleted":
-      return row("대상 그룹이 삭제되어 리드 큐로 옮겨졌어요");
+      return row("담당 그룹이 삭제되어 미배정으로 옮겨졌어요");
     default:
       return row(d.type, { note: reason });
   }
 }
 
-/** 수정 이벤트 요약: "카테고리 결함 → 개선사항 · 대상 리드 큐 → 프론트 · 제목·본문". 본문은 바뀐 사실만 안다(값은 이벤트에 없다). */
+/** 수정 이벤트 요약: "카테고리 결함 → 개선사항 · 담당 미배정 → 프론트 그룹 · 제목·본문". 본문은 바뀐 사실만 안다(값은 이벤트에 없다). */
 function editSummary(from: Record<string, unknown>, to: Record<string, unknown>, ctx: Ctx): string {
   const parts: string[] = [];
   if ("category" in to) {
     parts.push(`카테고리 ${CATEGORY_LABEL[from.category as Category] ?? "?"} → ${CATEGORY_LABEL[to.category as Category] ?? "?"}`);
   }
-  if ("targetUserId" in to || "targetGroupId" in to) parts.push(`대상 ${targetName(from, ctx)} → ${targetName(to, ctx)}`);
+  if ("targetUserId" in to || "targetGroupId" in to || "assigneeId" in to) parts.push(`담당 ${targetName(from, ctx)} → ${targetName(to, ctx)}`);
   const text = [to.title !== undefined && "제목", to.body && "본문"].filter(Boolean).join("·");
   if (text) parts.push(text);
   return parts.join(" · ");

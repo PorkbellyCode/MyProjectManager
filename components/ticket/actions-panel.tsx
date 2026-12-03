@@ -66,14 +66,14 @@ const PRIMARY_ORDER: ActionType[] = ["assignTarget", "accept", "claim", "resume"
 /**
  * 상세 화면 오른쪽의 처리 패널(개발자·리드). 버튼은 서버가 계산한 availableActions로만 그린다.
  * 보류·이관·다시 열기는 사유가 필수이고, 처리 완료는 PR 번호/커밋 SHA를 선택으로 받는다.
- * 리드 큐 티켓은 조용한 검토가 남긴 AI 추천을 참고로 보이고, 대상 지정에 미리 채운다.
+ * 미배정 티켓은 조용한 검토가 남긴 AI 추천을 참고로 보이고, 담당 지정에 미리 채운다.
  */
 export function ActionsPanel(p: ActionsPanelProps) {
   const has = (a: ActionType) => p.actions.includes(a);
   const primary = PRIMARY_ORDER.find(has);
   const base = { projectId: p.projectId, ticketId: p.ticketId, version: p.version };
   const v = { expectedVersion: p.version };
-  const leadQueue = p.status === "queued" && p.target === null;
+  const leadQueue = p.status === "queued" && !p.target.groupId && !p.target.userId;
   const rec = leadQueue && p.recommendation ? p.recommendation : null;
   const canClose = has("close") && p.closeReasons.some((r) => r !== "requester_withdrawn");
   const buttons = [
@@ -90,7 +90,7 @@ export function ActionsPanel(p: ActionsPanelProps) {
         trigger="다시 열기"
         primary={primary === "reopenClosed"}
         title="종결된 티켓을 다시 열까요?"
-        description="이전 담당자가 있으면 그 사람에게, 없으면 리드 큐로 돌아가요."
+        description="이전 담당자가 있으면 그 사람에게, 없으면 담당 그룹(없으면 미배정) 큐로 돌아가요."
         label="다시 여는 사유"
         submit="다시 열기"
         required="다시 여는 사유를 적어 주세요."
@@ -136,7 +136,7 @@ export function ActionsPanel(p: ActionsPanelProps) {
       {rec && (
         <div className="ai-scope flex flex-col gap-1.5 rounded-[14px] border border-ai-ring bg-ai-tint p-4 text-[13px] leading-[1.6]" style={aiScopeStyle(rec.provider)}>
           <AiLabel provider={rec.provider} suffix="추천 · 참고" className="text-[13px]" />
-          <p className="font-medium text-text">{describeTarget(rec.target, p.options).label}</p>
+          <p className="font-medium text-text">{Object.values(describeTarget(rec.target, p.options)).filter(Boolean).join(" · ")}</p>
           {rec.reason && <p className="text-muted-text">{rec.reason}</p>}
         </div>
       )}

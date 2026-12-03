@@ -2,6 +2,7 @@ import path from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { readSeed, seedTicket } from "./fixtures/seed";
 import { openHistory } from "./fixtures/history";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 // 개발자·리드 화면(Task 15). 티켓은 서비스로 바로 만들고(R4), 처리는 화면에서 한다.
 // 제목은 requester.spec ①의 제목("오늘 요약 항목이 또 두 번 보여요")과 낱말이 겹치지 않게 둔다: 가짜 AI의 중복 규칙이
@@ -51,7 +52,7 @@ async function openNotification(page: Page, title: string, kind: string | RegExp
 
 test("① 그룹 큐 가져가기 → 보류 → 재개 → 처리 완료(PR) → 요청자 아직이에요 → 알림 → 처리 완료 → 고쳐졌어요", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "프로필 사진이 업로드 뒤 사라져요", target: { kind: "group", groupId: seed.groups.frontend.id }, urgency: "high" });
+  const t = await seedTicket({ title: "프로필 사진이 업로드 뒤 사라져요", target: { groupId: seed.groups.frontend.id, userId: null }, urgency: "high" });
   const fe = await as(browser, "fe");
   const req = await as(browser, "req");
 
@@ -111,7 +112,7 @@ test("① 그룹 큐 가져가기 → 보류 → 재개 → 처리 완료(PR) �
 
 test("② 같은 그룹의 두 개발자가 동시에 가져가기 → 한쪽은 충돌 안내", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "배포 후 설정 값이 초기화돼요", target: { kind: "group", groupId: seed.platform.id } });
+  const t = await seedTicket({ title: "배포 후 설정 값이 초기화돼요", target: { groupId: seed.platform.id, userId: null } });
   const fe = await as(browser, "fe");
   const be = await as(browser, "be");
   await fe.page.goto(detail(t.id));
@@ -130,16 +131,34 @@ test("② 같은 그룹의 두 개발자가 동시에 가져가기 → 한쪽은
   await be.ctx.close();
 });
 
+test("배정됐지만 수락 전인 티켓을 같은 그룹원이 가져가면 원래 담당자에게 알림", async ({ browser }) => {
+  const seed = readSeed();
+  const t = await seedTicket({ title: "배포 설정 화면이 비어 있어요", target: { groupId: seed.platform.id, userId: seed.fe.id } });
+  const be = await as(browser, "be");
+  const fe = await as(browser, "fe");
+
+  await be.page.goto(detail(t.id));
+  await panel(be.page).getByRole("button", { name: "가져가기" }).click();
+  await expect(ticketStatus(be.page)).toHaveText("진행중");
+  await expect(be.page.getByRole("complementary", { name: "티켓 정보" }).getByText(seed.be.name)).toBeVisible();
+
+  await openNotification(fe.page, t.title, "다른 사람이 티켓을 가져갔어요");
+  await expect(panel(fe.page).getByRole("button", { name: "수락" })).toHaveCount(0);
+
+  await be.ctx.close();
+  await fe.ctx.close();
+});
+
 test("③ 이관(서버 그룹, 사유) → be 알림, 백엔드 그룹 큐에 표시", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "메모 API가 가끔 500을 돌려줘요", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "메모 API가 가끔 500을 돌려줘요", target: { groupId: seed.groups.frontend.id, userId: null } });
   const fe = await as(browser, "fe");
   const be = await as(browser, "be");
 
   await fe.page.goto(detail(t.id));
   await panel(fe.page).getByRole("button", { name: "이관" }).click();
   const dialog = fe.page.getByRole("dialog", { name: "티켓을 이관할까요?" });
-  await dialog.getByRole("combobox", { name: "이관할 대상" }).click();
+  await dialog.getByRole("combobox", { name: "담당 그룹" }).click();
   await fe.page.getByRole("option", { name: new RegExp(`^${seed.groups.backend.name}`) }).click();
   await dialog.getByRole("textbox", { name: "이관 사유" }).fill("서버 응답 문제라 백엔드가 봐야 해요");
   await dialog.getByRole("button", { name: "이관하기" }).click();
@@ -157,7 +176,7 @@ test("③ 이관(서버 그룹, 사유) → be 알림, 백엔드 그룹 큐에 �
 
 test("④ 개발자 종결 다이얼로그에 '안 하기로 함' 없음 → 제안 → lead 알림 → lead가 안 하기로 함 종결", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "다크 모드에서 로고를 바꿔 주세요", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "다크 모드에서 로고를 바꿔 주세요", target: { groupId: seed.groups.frontend.id, userId: null } });
   const fe = await as(browser, "fe");
   const lead = await as(browser, "lead");
 
@@ -197,9 +216,9 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
   const seed = readSeed();
   const t = await seedTicket({
     title: "알림 메일이 2통씩 와요",
-    target: null,
+    target: NO_TARGET,
     urgency: "urgent",
-    recommend: { target: { kind: "group", groupId: seed.groups.backend.id }, reason: "메일 발송은 백엔드 담당 범위예요." },
+    recommend: { target: { groupId: seed.groups.backend.id, userId: null }, reason: "메일 발송은 백엔드 담당 범위예요." },
   });
   const lead = await as(browser, "lead");
   const dev = await as(browser, "dev");
@@ -211,11 +230,16 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
   await row.getByRole("link", { name: t.title }).click();
 
   await expect(panel(lead.page).getByText("메일 발송은 백엔드 담당 범위예요.")).toBeVisible();
-  await panel(lead.page).getByRole("button", { name: "대상 지정" }).click();
-  const assign = lead.page.getByRole("dialog", { name: "대상을 정할까요?" });
-  const picker = assign.getByRole("combobox", { name: "지정할 대상" });
-  await expect(picker).toContainText(seed.groups.backend.name);
-  await picker.click();
+  await panel(lead.page).getByRole("button", { name: "담당 지정" }).click();
+  const assign = lead.page.getByRole("dialog", { name: "담당을 정할까요?" });
+  const groupPicker = assign.getByRole("combobox", { name: "담당 그룹" });
+  await expect(groupPicker).toContainText(seed.groups.backend.name);
+  // dev는 그룹이 없으니 그룹을 비우고 사람을 고른다
+  await groupPicker.click();
+  await lead.page.getByRole("option", { name: /^선택 안 함/ }).click();
+  await expect(groupPicker).toContainText("선택 안 함");
+  await expect(lead.page.getByRole("listbox")).toHaveCount(0);
+  await assign.getByRole("combobox", { name: "담당자" }).click();
   await lead.page.getByRole("option", { name: new RegExp(seed.dev.name) }).click();
   await assign.getByRole("button", { name: "지정하기" }).click();
   await expect(ticketStatus(lead.page)).toHaveText("배정됨");
@@ -231,7 +255,7 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
 
 test("⑥ ?view=group은 새로고침 뒤에도 유지되고, Ctrl+K → #1 → 1번 상세", async ({ page }) => {
   const seed = readSeed();
-  await seedTicket({ title: "긴급: 저장이 안 돼요", target: { kind: "group", groupId: seed.groups.frontend.id }, urgency: "urgent" });
+  await seedTicket({ title: "긴급: 저장이 안 돼요", target: { groupId: seed.groups.frontend.id, userId: null }, urgency: "urgent" });
   await login(page, "fe");
   await page.goto(list("group"));
   await page.getByRole("group", { name: "긴급도" }).getByRole("button", { name: "긴급" }).click();
@@ -266,7 +290,7 @@ test("⑥ ?view=group은 새로고침 뒤에도 유지되고, Ctrl+K → #1 → 
 
 test("알림 화면: 최근 알림을 누르면 읽음 처리되고 배지가 줄어든다", async ({ page }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "검색 결과가 비어 있어요", target: { kind: "user", userId: seed.be.id } });
+  const t = await seedTicket({ title: "검색 결과가 비어 있어요", target: { groupId: null, userId: seed.be.id } });
   await login(page, "be");
   await page.goto("/notifications");
   const item = page.getByRole("link", { name: new RegExp(t.title) }).first();

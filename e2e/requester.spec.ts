@@ -121,7 +121,7 @@ test("② 검토 → 질문 라운드 1/2 → 2/2 → 준비 카드의 추천 �
   // 준비 카드: 추천 그룹(이름순 첫 그룹)이 미리 채워져 있다
   const ready = page.getByRole("region", { name: "제출 준비" });
   await expect(ready).toBeVisible(AI_WAIT);
-  const picker = ready.getByRole("combobox", { name: "담당 대상" });
+  const picker = ready.getByRole("combobox", { name: "담당 그룹" });
   await expect(picker).toContainText(seed.groups.backend.name);
   await expect(ready.getByText(`'${seed.groups.backend.name}' 그룹의 담당 범위와 가장 가까워 보여요.`)).toBeVisible();
   await page.waitForTimeout(600);

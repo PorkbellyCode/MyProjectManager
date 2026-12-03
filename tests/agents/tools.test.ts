@@ -13,6 +13,7 @@ import { buildTools, type ToolContext } from "@/lib/agents/tools";
 import { loadEvidenceCtx } from "@/lib/review/normalize";
 import { getActorCtx } from "@/lib/tickets/service";
 import type { RepoFacts } from "@/lib/repo/source";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -34,7 +35,7 @@ const run = async (ctx: ToolContext, name: keyof ReturnType<typeof buildTools>, 
 async function submit(ticketId: string) {
   const [t] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
   const actor = await getActorCtx(db, t.projectId, t.authorId);
-  return performAction(db, { ticketId, expectedVersion: t.version, action: { type: "submit", target: null }, actor });
+  return performAction(db, { ticketId, expectedVersion: t.version, action: { type: "submit", target: NO_TARGET }, actor });
 }
 
 beforeAll(async () => {

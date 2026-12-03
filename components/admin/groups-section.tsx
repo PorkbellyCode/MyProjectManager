@@ -84,7 +84,7 @@ function GroupCard({ projectId, group, staff }: { projectId: string; group: Admi
             size="sm"
             disabled={pending}
             onClick={() => {
-              if (window.confirm(`"${group.name}" 그룹을 지울까요? 이 그룹 큐에서 기다리던 티켓은 리드 큐로 옮겨져요.`))
+              if (window.confirm(`"${group.name}" 그룹을 지울까요? 이 그룹 큐에서 기다리던 티켓은 미배정으로 옮겨져요.`))
                 void execute(() => deleteGroupAction(projectId, { groupId: group.id }), { success: "그룹을 지웠어요." });
             }}
           >
