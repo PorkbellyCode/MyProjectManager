@@ -226,7 +226,7 @@ test("⑤ 미배정 티켓(AI 추천 참고)을 lead가 사람에게 지정 → 
 
   await lead.page.goto(list("all&group=none"));
   const row = table(lead.page).getByRole("row").filter({ hasText: t.title });
-  await expect(row.getByText("미배정").first()).toBeVisible();
+  await expect(row.getByText("미배정").filter({ visible: true })).toBeVisible();
   await shot(lead.page, "task-15-lead-queue.png");
   await row.getByRole("link", { name: t.title }).click();
 
