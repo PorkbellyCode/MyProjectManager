@@ -15,12 +15,8 @@ export type CreateTicketResult = { ok: true; ticketId: string } | Extract<Action
 
 const version = z.number().int().min(0);
 
-export const targetSchema = z
-  .union([
-    z.object({ kind: z.literal("user"), userId: z.string().min(1) }),
-    z.object({ kind: z.literal("group"), groupId: z.string().uuid() }),
-  ])
-  .nullable();
+/** 담당 그룹·담당자(둘 다 선택). 둘 다 null이면 미배정. */
+export const targetSchema = z.object({ groupId: z.string().uuid().nullable(), userId: z.string().min(1).nullable() });
 
 export const TITLE_MAX = 120;
 
@@ -39,7 +35,7 @@ export type TicketFormValues = z.infer<typeof ticketFormSchema>;
 
 export const createTicketSchema = ticketFormSchema.extend({ intent: z.enum(["draft", "review", "submit"]) });
 
-/** 제출 뒤 티켓 수정: 바뀐 필드만 담는다(없는 키는 그대로). target이 null이면 리드 큐. */
+/** 제출 뒤 티켓 수정: 바뀐 필드만 담는다(없는 키는 그대로). target의 두 칸이 모두 null이면 미배정. */
 export const editTicketSchema = z.object({
   expectedVersion: version,
   patch: z

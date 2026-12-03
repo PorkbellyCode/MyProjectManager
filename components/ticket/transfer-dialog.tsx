@@ -14,14 +14,13 @@ import { assignTargetAction, resolveAction, transferAction } from "@/app/p/[proj
 import { resolveFormSchema, targetSchema, type ActionResult } from "@/app/p/[projectId]/tickets/schemas";
 import { refsFromForm } from "@/lib/tickets/linked-refs";
 import type { TargetOptions } from "@/lib/tickets/detail";
-import type { Target } from "@/lib/tickets/targets";
-import { TargetPicker, type TargetRecommendation } from "./target-picker";
+import { NO_TARGET, type Target } from "@/lib/tickets/targets";
+import { AssigneePicker, type TargetRecommendation } from "./assignee-picker";
 import { useTicketAction } from "./use-ticket-action";
 
 type Base = { projectId: string; ticketId: string; version: number };
 
-const sameTarget = (a: Target, b: Target) =>
-  a === b || (a !== null && b !== null && (a.kind === "user" ? b.kind === "user" && a.userId === b.userId : b.kind === "group" && a.groupId === b.groupId));
+const sameTarget = (a: Target, b: Target) => a.groupId === b.groupId && a.userId === b.userId;
 
 /** 패널의 트리거 버튼 모양(상세 화면 속성 패널 폭에 맞춘다). */
 export function PanelButton({ primary, children, ...props }: React.ComponentProps<typeof Button> & { primary?: boolean }) {
@@ -131,7 +130,7 @@ const transferForm = z.object({
   reason: z.string().trim().min(1, "이관 사유를 적어 주세요.").max(2000, "사유는 2000자 이하로 적어 주세요."),
 });
 
-/** 이관: 다른 사람·그룹(또는 리드 큐)으로 넘긴다. 대상과 사유 필수, 지금 대상과 같으면 막는다. */
+/** 이관: 다른 담당 그룹·담당자(또는 미배정)로 넘긴다. 대상과 사유 필수, 지금 대상과 같으면 막는다. */
 export function TransferDialog({ projectId, ticketId, version, current, options }: Base & { current: Target; options: TargetOptions }) {
   const [open, setOpen] = useState(false);
   const reasonId = useId();
@@ -168,16 +167,13 @@ export function TransferDialog({ projectId, ticketId, version, current, options 
         >
           <DialogHeader>
             <DialogTitle>티켓을 이관할까요?</DialogTitle>
-            <DialogDescription>새 대상에게 알림이 가고, 담당자는 비워져요. 받는 쪽이 이해할 수 있게 사유를 남겨 주세요.</DialogDescription>
+            <DialogDescription>새 담당 쪽에 알림이 가요. 받는 쪽이 이해할 수 있게 사유를 남겨 주세요.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">이관할 대상</span>
             <Controller
               control={form.control}
               name="target"
-              render={({ field }) => (
-                <TargetPicker projectId={projectId} value={field.value} onChange={field.onChange} options={options} label="이관할 대상" invalid={!!errors.target} />
-              )}
+              render={({ field }) => <AssigneePicker value={field.value} onChange={field.onChange} options={options} invalid={!!errors.target} />}
             />
             <ErrorText id={`${errId}-t`} message={errors.target?.message} />
           </div>
@@ -201,7 +197,7 @@ export function TransferDialog({ projectId, ticketId, version, current, options 
   );
 }
 
-/** 리드 큐 티켓의 대상 정하기(lead). AI 추천이 있으면 미리 채우고 ✦ 추천으로 표시한다(참고용, 고르는 건 사람). */
+/** 미배정 티켓의 담당 정하기(리드·분류 권한자). AI 추천이 있으면 미리 채우고 ✦ 추천으로 표시한다(참고용, 고르는 건 사람). */
 export function AssignDialog({
   projectId,
   ticketId,
@@ -211,7 +207,7 @@ export function AssignDialog({
   primary,
 }: Base & { options: TargetOptions; recommended: TargetRecommendation | null; primary?: boolean }) {
   const [open, setOpen] = useState(false);
-  const initial = recommended?.target ?? null;
+  const initial = recommended?.target ?? NO_TARGET;
   const [target, setTarget] = useState<Target>(initial);
   const [error, setError] = useState<string | null>(null);
   const errId = useId();
@@ -219,12 +215,12 @@ export function AssignDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (target === null) {
-      setError("사람이나 그룹을 골라 주세요.");
+    if (!target.groupId && !target.userId) {
+      setError("담당 그룹이나 담당자를 골라 주세요.");
       return;
     }
     void execute(() => assignTargetAction(projectId, ticketId, { expectedVersion: version, target }), {
-      success: "대상을 정했어요. 대상에게 알렸어요.",
+      success: "담당을 정했어요. 담당 쪽에 알렸어요.",
       onSuccess: () => setOpen(false),
       onConflict: () => setOpen(false),
     });
@@ -242,18 +238,16 @@ export function AssignDialog({
       }}
     >
       <DialogTrigger asChild>
-        <PanelButton primary={primary}>대상 지정</PanelButton>
+        <PanelButton primary={primary}>담당 지정</PanelButton>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <form noValidate className="flex flex-col gap-5" onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>대상을 정할까요?</DialogTitle>
-            <DialogDescription>사람을 고르면 그 사람에게 배정되고, 그룹을 고르면 그룹 큐로 가요.</DialogDescription>
+            <DialogTitle>담당을 정할까요?</DialogTitle>
+            <DialogDescription>담당자를 고르면 그 사람에게 배정되고, 그룹만 고르면 그룹 큐로 가요.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium">지정할 대상</span>
-            <TargetPicker
-              projectId={projectId}
+            <AssigneePicker
               value={target}
               onChange={(t) => {
                 setTarget(t);
@@ -261,7 +255,6 @@ export function AssignDialog({
               }}
               options={options}
               recommended={recommended}
-              label="지정할 대상"
               invalid={!!error}
             />
             <ErrorText id={errId} message={error ?? undefined} />

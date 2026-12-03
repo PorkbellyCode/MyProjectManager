@@ -19,7 +19,8 @@ import type { TargetOptions } from "@/lib/tickets/detail";
 import { fadeUpDelay } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AiKeyNotice } from "@/components/ai/ai-key-notice";
-import { TargetPicker } from "./target-picker";
+import { AssigneePicker } from "./assignee-picker";
+import { NO_TARGET } from "@/lib/tickets/targets";
 import { UrgencyBars } from "./urgency-bars";
 
 type Intent = "review" | "submit";
@@ -74,7 +75,7 @@ export function TicketForm({
 
   const form = useForm<TicketFormValues>({
     resolver: zodResolver(ticketFormSchema),
-    defaultValues: edit?.initial ?? { title: "", body: "", category: "defect", urgency: "normal", target: null },
+    defaultValues: edit?.initial ?? { title: "", body: "", category: "defect", urgency: "normal", target: NO_TARGET },
   });
   const { errors, dirtyFields } = form.formState;
 
@@ -226,13 +227,13 @@ export function TicketForm({
         {(!edit || edit.canEditTarget) && (
         <div className="flex flex-col gap-3">
           <Label htmlFor="ticket-target" className="text-sm font-medium">
-            담당 대상 {!edit && <span className="font-normal text-faint">(선택)</span>}
+            담당 {!edit && <span className="font-normal text-faint">(선택)</span>}
           </Label>
           <Controller
             control={form.control}
             name="target"
             render={({ field }) => (
-              <TargetPicker id="ticket-target" projectId={projectId} value={field.value} onChange={field.onChange} options={targets} />
+              <AssigneePicker id="ticket-target" value={field.value} onChange={field.onChange} options={targets} />
             )}
           />
           {edit && <p className="text-[13px] leading-[1.6] text-faint">바꾸면 새 담당 쪽에 알림이 가요.</p>}

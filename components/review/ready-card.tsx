@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TargetPicker } from "@/components/ticket/target-picker";
+import { AssigneePicker } from "@/components/ticket/assignee-picker";
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import { submitAction } from "@/app/p/[projectId]/tickets/actions";
 import type { TargetOptions } from "@/lib/tickets/detail";
 import type { Target } from "@/lib/tickets/targets";
+import { toTarget } from "@/lib/tickets/target-label";
 import { AiCard } from "./ai-frame";
 import type { CardProps } from "./submit-as-is";
 
@@ -20,28 +21,29 @@ export function ReadyCard({
   options,
   ...card
 }: CardProps & { payload: ReadyPayload; currentTarget: Target; options: TargetOptions }) {
-  const hasRec = payload.target !== null && !!payload.reason;
-  const [target, setTarget] = useState<Target>(hasRec ? payload.target : currentTarget);
+  // 저장된 옛 추천({kind,…}·null)도 읽는다.
+  const recTarget = toTarget(payload.target);
+  const hasRec = (!!recTarget.groupId || !!recTarget.userId) && !!payload.reason;
+  const [target, setTarget] = useState<Target>(hasRec ? recTarget : currentTarget);
   const { execute, pending } = useTicketAction();
   return (
     <AiCard provider={card.provider} label="제출 준비" heading="제출 준비가 됐어요">
       <p className="text-[15px] leading-[1.75]">
         {hasRec ? "이 티켓을 맡을 곳을 추천해 두었어요. 확인하고 제출해 주세요. 바꿔도 괜찮아요." : "맡을 곳을 확인하고 제출해 주세요. 모르면 비워 두면 리드가 정해요."}
       </p>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+      <div className="flex flex-col gap-3">
         <div className="min-w-0 flex-1">
-          <TargetPicker
-            projectId={card.projectId}
+          <AssigneePicker
             value={target}
             onChange={setTarget}
             options={options}
-            recommended={hasRec ? { target: payload.target, reason: payload.reason, provider: card.provider } : null}
+            recommended={hasRec ? { target: recTarget, reason: payload.reason, provider: card.provider } : null}
           />
         </div>
         <Button
           type="button"
           size="lg"
-          className="h-11 rounded-[10px] px-6 text-[15px] font-semibold"
+          className="h-11 self-start rounded-[10px] px-6 text-[15px] font-semibold"
           disabled={pending}
           onClick={() => execute(() => submitAction(card.projectId, card.ticketId, { expectedVersion: card.version, target }), { success: "제출했어요." })}
         >

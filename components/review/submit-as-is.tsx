@@ -8,7 +8,7 @@ import type { Target } from "@/lib/tickets/targets";
 
 export type CardProps = { projectId: string; ticketId: string; version: number; provider: string | null };
 
-/** "그대로 제출": 지금 정해 둔 대상(없으면 리드 큐)으로 바로 낸다. AI는 제출을 막지 않는다. */
+/** "그대로 제출": 지금 정해 둔 담당(없으면 미배정)으로 바로 낸다. AI는 제출을 막지 않는다. */
 export function SubmitAsIsButton({
   projectId,
   ticketId,

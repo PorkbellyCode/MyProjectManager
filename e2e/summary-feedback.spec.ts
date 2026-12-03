@@ -27,8 +27,8 @@ const summary = (page: Page) => page.getByRole("region", { name: "AI 검토 결�
 
 test("평가: 👍 → 취소, 👎 + 이유 + 메모 보내기, 다른 사용자 화면에 개수 반영, 평가 불가 티켓은 버튼 숨김", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "평가 시험용 티켓이에요", target: { kind: "group", groupId: seed.groups.frontend.id }, judged: true });
-  const plain = await seedTicket({ title: "판단 기록 없는 옛 요약이에요", target: { kind: "group", groupId: seed.groups.frontend.id } });
+  const t = await seedTicket({ title: "평가 시험용 티켓이에요", target: { groupId: seed.groups.frontend.id, userId: null }, judged: true });
+  const plain = await seedTicket({ title: "판단 기록 없는 옛 요약이에요", target: { groupId: seed.groups.frontend.id, userId: null } });
 
   const req = await as(browser, "req");
   await req.page.goto(detail(t.id));
@@ -81,7 +81,7 @@ test("평가: 👍 → 취소, 👎 + 이유 + 메모 보내기, 다른 사용�
 
 test("다시 검토가 실패로 끝나면 이전 결과 위에 실패 안내가 보인다", async ({ browser }) => {
   const seed = readSeed();
-  const t = await seedTicket({ title: "다시 검토 실패 시험용 티켓이에요", target: { kind: "group", groupId: seed.groups.frontend.id }, failedAfter: true });
+  const t = await seedTicket({ title: "다시 검토 실패 시험용 티켓이에요", target: { groupId: seed.groups.frontend.id, userId: null }, failedAfter: true });
   const req = await as(browser, "req");
   await req.page.goto(detail(t.id));
   const alert = summary(req.page).getByRole("alert");

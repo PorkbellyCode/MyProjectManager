@@ -90,7 +90,7 @@ test("③ 그룹 '프론트'를 만들고 개발자를 지정하면 새 티켓�
   await expect(page.locator(`[data-member="${seed.dev.email}"]`)).toContainText("프론트");
 
   await page.goto(`/p/${seed.claudeProject.id}/tickets/new`);
-  await page.getByRole("combobox", { name: "담당 대상" }).click();
+  await page.getByRole("combobox", { name: "담당 그룹" }).click();
   await expect(page.getByRole("option", { name: /프론트/ })).toBeVisible();
 });
 

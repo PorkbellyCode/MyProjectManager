@@ -97,7 +97,7 @@ export async function seedE2e(): Promise<E2eSeed> {
   await performAction(db, {
     ticketId: draft.id,
     expectedVersion: draft.version,
-    action: { type: "submit", target: { kind: "group", groupId: backend.id } },
+    action: { type: "submit", target: { groupId: backend.id, userId: null } },
     actor: await getActorCtx(db, demo.project.id, lead.id),
   });
 

@@ -340,7 +340,7 @@ export async function claimAction(projectId: string, ticketId: string, input: un
   });
 }
 
-/** 리드 큐 티켓의 대상을 정한다(lead). */
+/** 미배정 티켓의 담당을 정한다(리드·분류 권한자). */
 export async function assignTargetAction(projectId: string, ticketId: string, input: unknown): Promise<ActionResult> {
   return run(projectId, ticketId, async (actor) => {
     const data = parse(assignSchema, input);
