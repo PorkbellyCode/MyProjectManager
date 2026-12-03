@@ -167,6 +167,8 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
       expect(d).not.toBeNull();
       expect(d!.actions).toEqual([]);
       expect(d!.openTurn).toBeNull();
+      const asLead = await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.lead.id });
+      expect(asLead!.canSetUrgency).toBe(false);
     }
     const mine = await getTicketDetail(db, { projectId: w.project.id, ticketId: waiting.id, userId: w.req.id });
     expect(mine!.openTurn).not.toBeNull();

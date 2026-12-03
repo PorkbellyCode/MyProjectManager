@@ -232,6 +232,8 @@ export async function setUrgency(db: Db, input: { ticketId: string; to: Urgency;
     // R11: 티켓 작성자(종결 전이면 언제든), 프로젝트 lead, tickets.triage를 받은 개발자(매번 DB에서 다시 읽는다).
     // 담당 개발자도 위에 해당하지 않으면 바꿀 수 없다.
     if (cur.authorId !== input.actorId) {
+      // 제출 전 남의 티켓은 읽기만(바꾸면 진행 중인 AI 검토가 버려진다).
+      if (!isSubmittedStatus(cur.status)) throw new ForbiddenError("제출 전 티켓은 작성자만 바꿀 수 있어요.");
       const permissions = await getPermissions(tx, cur.projectId, input.actorId);
       if (!canTriage({ role: m.role, permissions })) throw new ForbiddenError();
     }

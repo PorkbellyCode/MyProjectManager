@@ -8,6 +8,7 @@ import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
 import {
   aiJudgments,
+  groupMembers,
   groups,
   jobs,
   ticketEvents,
@@ -109,6 +110,14 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
   });
 
   // ---------- 제출 ----------
+
+  test("고른 담당자가 그사이 그룹에서 빠졌어도 제출은 된다(그룹만 비우고 담당자 유지)", async () => {
+    await db.insert(groupMembers).values({ groupId: w.group.id, userId: w.dev.id });
+    const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "낡은 대상", body: "", category: "defect", urgency: "normal", target: { groupId: w.group.id, userId: w.dev.id } });
+    await db.delete(groupMembers).where(eq(groupMembers.userId, w.dev.id));
+    const after = await submit(d, { groupId: w.group.id, userId: w.dev.id });
+    expect(after).toMatchObject({ status: "assigned", targetGroupId: null, assigneeId: w.dev.id });
+  });
 
   test("추천과 다른 대상으로 제출 → target_recommendation 이벤트에 둘 다, summarize 작업", async () => {
     const t = await readyTicket();

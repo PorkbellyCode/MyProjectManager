@@ -120,8 +120,10 @@ describe("ticket list views (PGlite)", () => {
     }
   });
 
-  test("AI 검토: 남의 것도 보이지만 작성 중(draft)은 작성자 말고는 안 보인다", async () => {
-    for (const u of [w.lead, w.fe, w.req]) expect(await titles(u, "ai")).toEqual(["검토 중인 초안 건", "철회된 초안 건"].sort());
+  test("AI 검토: 남의 것도 보이지만 작성 중(draft)은 작성자에게만 보인다", async () => {
+    for (const u of [w.lead, w.fe]) expect(await titles(u, "ai")).toEqual(["검토 중인 초안 건", "철회된 초안 건"].sort());
+    expect(await titles(w.req, "ai")).toEqual(["검토 중인 초안 건", "요청자 초안", "철회된 초안 건"].sort());
+    expect(await titles(w.req2, "ai")).toEqual(["검토 중인 초안 건", "다른 사람 초안", "철회된 초안 건"].sort());
     const counts = (await list(w.fe)).counts;
     expect(counts).toMatchObject({ all: 7, ai: 2 });
   });

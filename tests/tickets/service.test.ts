@@ -383,6 +383,14 @@ describe("ticket service (PGlite)", () => {
       const c = await act(t, { type: "close", reason: "other", note: "정리" }, w.lead);
       await expect(setUrgency(db, { ticketId: c.id, to: "high", actorId: w.req.id })).rejects.toBeInstanceOf(ForbiddenError);
     });
+    test("제출 전(AI 검토 중·답변 대기) 남의 티켓은 리드도 긴급도를 못 바꾼다(검토를 끊지 않게)", async () => {
+      for (const status of ["ai_reviewing", "awaiting_requester"] as const) {
+        const d = await createDraft(db, draftInput(w.project.id, w.req.id));
+        await db.update(tickets).set({ status }).where(eq(tickets.id, d.id));
+        await expect(setUrgency(db, { ticketId: d.id, to: "high", actorId: w.lead.id })).rejects.toBeInstanceOf(ForbiddenError);
+        expect((await setUrgency(db, { ticketId: d.id, to: "high", actorId: w.req.id })).urgency).toBe("high");
+      }
+    });
     test("작성자는 제출 전(draft)에는 바꿀 수 있다", async () => {
       const d = await createDraft(db, draftInput(w.project.id, w.req.id));
       expect((await setUrgency(db, { ticketId: d.id, to: "high", actorId: w.req.id })).urgency).toBe("high");
