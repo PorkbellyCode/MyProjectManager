@@ -322,7 +322,8 @@ export async function getTicketDetail(
       ["assigned", "in_progress", "on_hold"].includes(t.status) &&
       t.assigneeId === input.userId,
     canSetUrgency:
-      (isAuthor || canTriage({ role: m.role, permissions: actor.permissions })) &&
+      // 제출 전 남의 티켓은 읽기만: 긴급도를 바꾸면 version이 올라 진행 중인 AI 검토가 버려진다.
+      (isAuthor || (isSubmittedStatus(t.status) && canTriage({ role: m.role, permissions: actor.permissions }))) &&
       t.status !== "closed" &&
       t.status !== "withdrawn_ai_resolved",
     duplicateCandidate: duplicateCandidateId && duplicateCandidateId !== t.id ? (refs[duplicateCandidateId] ?? null) : null,
