@@ -251,7 +251,7 @@ describe("/api/cron/jobs", () => {
     expect(r2.status).toBe(401);
   });
 
-  test("올바른 시크릿이면 runPending을 돌리고 { processed }를 돌려준다", async () => {
+  test("올바른 시크릿이면 답변 대기 만료와 runPending을 돌리고 { processed, expired }를 돌려준다", async () => {
     const t = await createTestDb();
     holder.db = t.db;
     await enqueue(t.db, "test.unregistered" as JobKind, {}); // 아직 등록된 핸들러가 없는 종류는 failed로 처리된다
@@ -261,7 +261,7 @@ describe("/api/cron/jobs", () => {
       }),
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ processed: 1 });
+    expect(await res.json()).toEqual({ processed: 1, expired: 0 });
     const [row] = await t.db.select().from(jobs);
     expect(row.status).toBe("failed");
     expect(row.lastError).toBe("no handler: test.unregistered");

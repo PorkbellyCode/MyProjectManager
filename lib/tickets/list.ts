@@ -1,23 +1,20 @@
-import { and, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/lib/db";
-import { groups, member, projects, ticketEvents, tickets, user, type AiProvider } from "@/lib/db/schema";
+import { groups, tickets, user } from "@/lib/db/schema";
 import type { Category, TicketStatus, Urgency } from "@/lib/db/schema/tickets";
 import type { MemberRole } from "@/lib/auth-roles";
 import { ForbiddenError } from "@/lib/access";
 import { getActorCtx } from "./service";
 import type { ActorCtx } from "./state-machine";
-import { defaultView, LIST_CAP, viewsFor, type TicketView } from "./views";
+import { loadDirectory, type TargetOptions } from "./detail";
+import { AI_STATUSES, defaultView, GROUP_MINE, GROUP_NONE, LIST_CAP, viewsFor, type TicketBadge, type TicketView } from "./views";
 import { submittedOnly, visibleTo } from "./visibility";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DONE: TicketStatus[] = ["closed"];
-
-export type AiNoteView =
-  | { kind: "recommendation"; targetLabel: string; reason: string }
-  | { kind: "duplicate"; count: number }
-  | { kind: "resolution" };
+const TODO: TicketStatus[] = ["assigned", "in_progress", "on_hold"];
 
 export type TicketRow = {
   id: string;
@@ -26,24 +23,31 @@ export type TicketRow = {
   category: Category;
   urgency: Urgency;
   status: TicketStatus;
-  target: { kind: "user" | "group" | "lead"; label: string };
-  assigneeName: string | null;
   authorName: string;
+  /** 담당자 이름(없으면 null). */
+  assigneeName: string | null;
+  /** 담당 그룹 이름(없으면 null). */
+  groupName: string | null;
+  /** 내 티켓 탭의 배지. 다른 탭이거나 해당 없으면 null. */
+  badge: TicketBadge | null;
+  /** 등록(작성)한 시각. 목록의 "등록일" 열. */
+  createdAt: Date;
   updatedAt: Date;
-  /** 바로 제출 때 남은 조용한 검토 비고(가장 중요한 것 하나). 리드 큐에서는 추천 대상을 참고로 보인다. */
-  aiNote: AiNoteView | null;
 };
 
 export type TicketList = {
   role: MemberRole;
-  provider: AiProvider;
   view: TicketView;
   views: TicketView[];
-  /** 뷰별 전체 개수(긴급도·상태 필터와 무관). */
+  /** 뷰별 전체 개수(필터와 무관). */
   counts: Partial<Record<TicketView, number>>;
   rows: TicketRow[];
   /** 필터를 건 전체 개수(rows는 LIST_CAP까지). */
   total: number;
+  /** 필터 드롭다운용: 그룹(그룹원 포함)과 프로젝트 멤버 전체(요청자 포함). */
+  directory: TargetOptions;
+  /** 내가 속한 그룹 id(그룹 필터 "내 그룹"). */
+  myGroupIds: string[];
 };
 
 export type ListInput = {
@@ -52,67 +56,88 @@ export type ListInput = {
   view?: TicketView | null;
   urgency?: readonly Urgency[];
   status?: readonly TicketStatus[];
+  /** 그룹 id, "mine"(내 그룹), "none"(미배정). 여러 개면 OR. */
+  group?: readonly string[];
+  assignee?: string | null;
+  requester?: string | null;
 };
 
-/**
- * 뷰 조건(결정 사항). R24: "내 요청" 말고는 모두 제출된 티켓만 보고(submittedOnly),
- * listTickets가 모든 뷰·개수에 visibleTo(나)를 한 번 더 건다(다른 사람의 제출 안 된 티켓은 어디에도 없다).
- */
-function viewWhere(view: TicketView, a: ActorCtx, hasStatusFilter: boolean): SQL | undefined {
-  const me = a.userId!;
+/** 뷰 조건. 모든 뷰·개수에 visibleTo(나)를 한 번 더 건다(남의 작성 중 티켓은 어디에도 없다). */
+function viewWhere(view: TicketView, me: string, hasStatusFilter: boolean): SQL | undefined {
   switch (view) {
     case "mine":
-      // R1: 담당자가 나. 상태 필터가 없으면 끝난 티켓은 뺀다.
+      // 나에게 배정됐거나 내가 보낸(제출된) 티켓. 상태 필터가 없으면 종결은 뺀다.
       return and(
-        eq(tickets.assigneeId, me),
+        or(eq(tickets.assigneeId, me), eq(tickets.authorId, me)),
         submittedOnly(),
         hasStatusFilter ? undefined : notInArray(tickets.status, DONE),
       );
-    case "group":
-      if (a.groupIds.length === 0) return sql`false`;
-      return and(eq(tickets.status, "queued"), inArray(tickets.targetGroupId, a.groupIds));
-    case "lead":
-      if (!viewsFor(a.role as MemberRole, a.permissions).includes("lead")) return sql`false`;
-      return and(eq(tickets.status, "queued"), isNull(tickets.targetGroupId), isNull(tickets.assigneeId));
-    case "confirm":
-      return and(eq(tickets.status, "resolved"), a.role === "lead" ? undefined : eq(tickets.authorId, me));
     case "all":
       return submittedOnly();
-    case "requested":
-      return eq(tickets.authorId, me);
+    case "ai":
+      return inArray(tickets.status, [...AI_STATUSES]);
   }
+}
+
+/** 그룹 필터: 고른 값 중 하나라도 맞으면(OR). 알 수 없는 값은 아무것도 맞지 않는다. */
+function groupWhere(values: readonly string[], a: ActorCtx): SQL | undefined {
+  if (values.length === 0) return undefined;
+  const ids = new Set<string>();
+  let none = false;
+  for (const v of values) {
+    if (v === GROUP_MINE) a.groupIds.forEach((g) => ids.add(g));
+    else if (v === GROUP_NONE) none = true;
+    else if (UUID_RE.test(v)) ids.add(v);
+  }
+  const parts = [ids.size ? inArray(tickets.targetGroupId, [...ids]) : undefined, none ? and(isNull(tickets.targetGroupId), isNull(tickets.assigneeId)) : undefined].filter(
+    (x): x is SQL => x !== undefined,
+  );
+  return parts.length ? or(...parts) : sql`false`;
 }
 
 const urgencyRank = sql<number>`case ${tickets.urgency} when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end`;
 
+/** 내 티켓 배지(SQL). 할 일이 확인 필요·요청보다 먼저다. */
+const badgeSql = (me: string) =>
+  sql<TicketBadge | null>`case
+    when ${tickets.assigneeId} = ${me} and ${tickets.status} in (${sql.join(TODO.map((s) => sql`${s}`), sql`, `)}) then 'todo'
+    when ${tickets.authorId} = ${me} and ${tickets.status} = 'resolved' then 'confirm'
+    when ${tickets.authorId} = ${me} and ${tickets.status} <> 'closed' then 'request'
+  end`;
+
 /**
- * 티켓 목록(서버 필터). 멤버가 아니면 ForbiddenError. 리드가 아닌 사람이 리드 큐를 고르면 기본 뷰로 바꾼다.
- * 정렬: 긴급도 높은 순 → 최근 바뀐 순. 최대 LIST_CAP(100)건, total로 전체 개수를 알린다.
+ * 티켓 목록(서버 필터). 멤버가 아니면 ForbiddenError. 모르는 뷰면 기본 뷰(내 티켓).
+ * 정렬: (내 티켓) 할 일·확인 필요 먼저 → 긴급도 높은 순 → 최근 바뀐 순. 최대 LIST_CAP(100)건, total로 전체 개수를 알린다.
  */
 export async function listTickets(db: Db, input: ListInput): Promise<TicketList> {
   if (!UUID_RE.test(input.projectId)) throw new ForbiddenError("이 프로젝트의 멤버가 아니에요.");
   const actor = await getActorCtx(db, input.projectId, input.userId);
+  const me = actor.userId!;
   const role = actor.role as MemberRole;
-  const views = viewsFor(role, actor.permissions);
-  const view = input.view && views.includes(input.view) ? input.view : defaultView(role);
+  const views = viewsFor();
+  const view = input.view && views.includes(input.view) ? input.view : defaultView();
   const urgency = [...(input.urgency ?? [])];
   const status = [...(input.status ?? [])];
 
-  const filters = (v: TicketView) =>
-    and(
-      eq(tickets.projectId, input.projectId),
-      visibleTo(actor.userId!),
-      viewWhere(v, actor, status.length > 0),
-      urgency.length ? inArray(tickets.urgency, urgency) : undefined,
-      status.length ? inArray(tickets.status, status) : undefined,
-    );
-  // 탭 뱃지 개수는 필터와 상관없는 뷰 전체 개수다(제품 결정 5-8). 필터를 걸면 화면이 "N건 중 M건"으로 보여 준다.
-  const unfiltered = (v: TicketView) => and(eq(tickets.projectId, input.projectId), visibleTo(actor.userId!), viewWhere(v, actor, false));
+  const filters = and(
+    eq(tickets.projectId, input.projectId),
+    visibleTo(me),
+    viewWhere(view, me, status.length > 0),
+    urgency.length ? inArray(tickets.urgency, urgency) : undefined,
+    status.length ? inArray(tickets.status, status) : undefined,
+    groupWhere(input.group ?? [], actor),
+    input.assignee ? eq(tickets.assigneeId, input.assignee) : undefined,
+    input.requester ? eq(tickets.authorId, input.requester) : undefined,
+  );
+  // 탭 뱃지 개수는 필터와 상관없는 뷰 전체 개수다. 필터를 걸면 화면이 "N건 중 M건"으로 보여 준다.
+  const unfiltered = (v: TicketView) => and(eq(tickets.projectId, input.projectId), visibleTo(me), viewWhere(v, me, false));
 
   const assignee = alias(user, "assignee");
   const author = alias(user, "author");
+  const badge = badgeSql(me);
+  const badgeRank = sql<number>`case ${badge} when 'todo' then 0 when 'confirm' then 0 else 1 end`;
 
-  const [rows, countRows, [project]] = await Promise.all([
+  const [rows, countRows, directory] = await Promise.all([
     db
       .select({
         id: tickets.id,
@@ -121,10 +146,11 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
         category: tickets.category,
         urgency: tickets.urgency,
         status: tickets.status,
-        targetGroupId: tickets.targetGroupId,
-        targetGroupName: groups.name,
+        groupName: groups.name,
         assigneeName: assignee.name,
         authorName: author.name,
+        badge,
+        createdAt: tickets.createdAt,
         updatedAt: tickets.updatedAt,
         total: sql<number>`count(*) over()`,
       })
@@ -132,8 +158,8 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
       .leftJoin(groups, eq(groups.id, tickets.targetGroupId))
       .leftJoin(assignee, eq(assignee.id, tickets.assigneeId))
       .innerJoin(author, eq(author.id, tickets.authorId))
-      .where(filters(view))
-      .orderBy(desc(urgencyRank), desc(tickets.updatedAt), desc(tickets.number))
+      .where(filters)
+      .orderBy(...(view === "mine" ? [badgeRank] : []), desc(urgencyRank), desc(tickets.updatedAt), desc(tickets.number))
       .limit(LIST_CAP),
     Promise.all(
       views.map(async (v) => {
@@ -141,17 +167,17 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
         return [v, Number(r?.n ?? 0)] as const;
       }),
     ),
-    db.select({ provider: projects.defaultProvider }).from(projects).where(eq(projects.id, input.projectId)),
+    loadDirectory(db, input.projectId),
   ]);
 
-  const notes = await loadAiNotes(db, input.projectId, rows.map((r) => r.id));
   return {
     role,
-    provider: project.provider,
     view,
     views,
     counts: Object.fromEntries(countRows),
     total: rows.length ? Number(rows[0].total) : 0,
+    directory,
+    myGroupIds: actor.groupIds,
     rows: rows.map((r) => ({
       id: r.id,
       number: r.number,
@@ -159,65 +185,14 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
       category: r.category,
       urgency: r.urgency,
       status: r.status,
-      target: r.targetGroupId
-          ? { kind: "group", label: r.targetGroupName ?? "삭제된 그룹" }
-          : { kind: "lead", label: "리드 큐" },
-      assigneeName: r.assigneeName,
       authorName: r.authorName,
+      assigneeName: r.assigneeName,
+      groupName: r.groupName,
+      badge: view === "mine" ? (r.badge ?? null) : null,
+      createdAt: r.createdAt,
       updatedAt: r.updatedAt,
-      aiNote: notes.get(r.id) ?? null,
     })),
   };
-}
-
-type NoteTo = { note?: string; target?: { kind?: string; userId?: string; groupId?: string } | null; reason?: string; candidates?: unknown[] };
-
-/**
- * 티켓별 AI 비고(ai_note 이벤트) 하나: 추천 대상 > 중복 후보 > 해소 가능 순으로 고른다.
- * 추천 대상의 이름은 지금 프로젝트에 있는 사람·그룹으로 풀고, 없어졌으면 비고를 보이지 않는다.
- */
-export async function loadAiNotes(db: Db, projectId: string, ticketIds: string[]): Promise<Map<string, AiNoteView>> {
-  const out = new Map<string, AiNoteView>();
-  if (ticketIds.length === 0) return out;
-  const events = await db
-    .select({ ticketId: ticketEvents.ticketId, to: ticketEvents.to })
-    .from(ticketEvents)
-    .where(and(inArray(ticketEvents.ticketId, ticketIds), eq(ticketEvents.type, "ai_note")))
-    .orderBy(desc(ticketEvents.createdAt));
-  if (events.length === 0) return out;
-
-  const names = await targetNames(db, projectId);
-  const rank = { recommendation: 3, duplicate: 2, resolution: 1 } as const;
-  for (const e of events) {
-    const to = (e.to ?? {}) as NoteTo;
-    let note: AiNoteView | null = null;
-    if (to.note === "target_recommendation" && to.target) {
-      const key = to.target.kind === "user" ? `user:${to.target.userId}` : `group:${to.target.groupId}`;
-      const label = names.get(key);
-      if (label) note = { kind: "recommendation", targetLabel: label, reason: String(to.reason ?? "") };
-    } else if (to.note === "duplicate_candidates" && Array.isArray(to.candidates) && to.candidates.length) {
-      note = { kind: "duplicate", count: to.candidates.length };
-    } else if (to.note === "resolution") {
-      note = { kind: "resolution" };
-    }
-    if (!note) continue;
-    const cur = out.get(e.ticketId);
-    if (!cur || rank[note.kind] > rank[cur.kind]) out.set(e.ticketId, note);
-  }
-  return out;
-}
-
-async function targetNames(db: Db, projectId: string): Promise<Map<string, string>> {
-  const [people, gs] = await Promise.all([
-    db
-      .select({ id: user.id, name: user.name, role: member.role })
-      .from(projects)
-      .innerJoin(member, eq(member.organizationId, projects.organizationId))
-      .innerJoin(user, eq(user.id, member.userId))
-      .where(and(eq(projects.id, projectId), ne(member.role, "requester"))),
-    db.select({ id: groups.id, name: groups.name }).from(groups).where(eq(groups.projectId, projectId)),
-  ]);
-  return new Map([...people.map((p) => [`user:${p.id}`, p.name] as const), ...gs.map((g) => [`group:${g.id}`, g.name] as const)]);
 }
 
 export type TicketHit = { id: string; number: number; title: string; status: TicketStatus };

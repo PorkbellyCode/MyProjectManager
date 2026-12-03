@@ -193,7 +193,7 @@ async function releaseTicketsOf(tx: Tx, projectId: string, userId: string, event
       and(
         eq(tickets.projectId, projectId),
         eq(tickets.assigneeId, userId),
-        notInArray(tickets.status, ["closed", "withdrawn_ai_resolved"] as TicketStatus[]),
+        notInArray(tickets.status, ["closed", "withdrawn_ai_resolved", "expired"] as TicketStatus[]),
       ),
     );
   const BACK_TO_QUEUE: TicketStatus[] = ["assigned", "in_progress", "on_hold"];

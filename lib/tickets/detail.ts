@@ -27,7 +27,7 @@ export type GroupOption = { id: string; name: string; scope: string; memberIds: 
 export type TargetOptions = { people: PersonOption[]; groups: GroupOption[] };
 
 /** 프로젝트 멤버 전체(요청자 포함, 이름 표시용)와 그룹(이름순). */
-async function loadDirectory(db: Db, projectId: string) {
+export async function loadDirectory(db: Db, projectId: string): Promise<TargetOptions> {
   const [members, groupRows, memberRows] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, role: member.role })
@@ -213,7 +213,7 @@ export async function getTicketDetail(
 
   const turnItem = lastTurn ? timeline.find((i) => i.kind === "review_turn" && i.data.id === lastTurn.id) : undefined;
   const openTurn: OpenTurn | null =
-    t.status === "awaiting_requester" && lastTurn && !lastTurn.respondedAt
+    t.status === "awaiting_requester" && t.authorId === input.userId && lastTurn && !lastTurn.respondedAt
       ? {
           id: lastTurn.id,
           kind: lastTurn.kind,
@@ -322,9 +322,11 @@ export async function getTicketDetail(
       ["assigned", "in_progress", "on_hold"].includes(t.status) &&
       t.assigneeId === input.userId,
     canSetUrgency:
-      (isAuthor || canTriage({ role: m.role, permissions: actor.permissions })) &&
+      // 제출 전 남의 티켓은 읽기만: 긴급도를 바꾸면 version이 올라 진행 중인 AI 검토가 버려진다.
+      (isAuthor || (isSubmittedStatus(t.status) && canTriage({ role: m.role, permissions: actor.permissions }))) &&
       t.status !== "closed" &&
-      t.status !== "withdrawn_ai_resolved",
+      t.status !== "withdrawn_ai_resolved" &&
+      t.status !== "expired",
     duplicateCandidate: duplicateCandidateId && duplicateCandidateId !== t.id ? (refs[duplicateCandidateId] ?? null) : null,
     aiRecommendation: findRecommendation(timeline, dir),
   };

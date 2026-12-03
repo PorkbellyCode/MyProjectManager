@@ -123,6 +123,8 @@ function eventRow(item: TimelineItem, ctx: Ctx): Row | null {
       return row("검토를 이어 가요");
     case "withdraw":
       return row("철회했어요", { badge: <TagBadge>{WITHDRAW_LABEL[to.withdrawKind as WithdrawKind] ?? "AI 해소"}</TagBadge> });
+    case "expire":
+      return row(d.reason?.trim() || "답변이 없어 자동으로 끝냈어요", { badge: statusBadge("expired") });
     case "submit":
       return row(`제출했어요 → ${targetName(to, ctx)}`, { badge: statusBadge(to.status) });
     case "accept":

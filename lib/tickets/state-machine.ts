@@ -20,6 +20,7 @@ export type TicketAction =
   | { type: "stageFailed" }
   | { type: "continueReview" }
   | { type: "withdraw"; kind: WithdrawKind }
+  | { type: "expire"; reason?: string }
   | { type: "submit"; target: Target }
   | { type: "accept" }
   | { type: "claim" }
@@ -180,6 +181,10 @@ export const TRANSITIONS: Table = {
       who: isAuthor,
       apply: (_t, _a, x) => ({ status: "withdrawn_ai_resolved", withdrawKind: x.kind }),
     },
+  ],
+  expire: [
+    // 답변 대기 3일 무응답: 정해진 시간마다 도는 작업(시스템)만.
+    { from: ["awaiting_requester"], who: (_t, a) => isSystem(a), apply: () => ({ status: "expired" }) },
   ],
   submit: [{ from: PRE_SUBMIT, who: isAuthor, apply: (_t, _a, x) => placeByTarget(x.target) }],
   accept: [

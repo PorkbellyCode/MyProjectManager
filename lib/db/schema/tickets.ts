@@ -20,6 +20,8 @@ export type TicketStatus =
   | "ai_reviewing"
   | "awaiting_requester"
   | "withdrawn_ai_resolved"
+  /** 답변 대기에서 3일 동안 반응이 없어 자동으로 끝남(화면: 응답 없음). */
+  | "expired"
   | "queued"
   | "assigned"
   | "in_progress"

@@ -7,7 +7,7 @@ import { seedAnsweredInterview } from "../helpers/interview";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
 import type { Db } from "@/lib/db";
-import { groups, ticketEvents, ticketSummaries, tickets } from "@/lib/db/schema";
+import { groups, ticketEvents, ticketReviewTurns, ticketSummaries, tickets } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getNewTicketContext, getTicketDetail, listTargetOptions } from "@/lib/tickets/detail";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
@@ -149,14 +149,28 @@ describe("상세 읽기 모델(접근·회수·대상 목록)", () => {
     expect(asDev?.canSetUrgency).toBe(false);
   });
 
-  test("R24: 제출되지 않은 티켓(초안·철회)은 작성자만 본다. lead·다른 멤버에게는 404", async () => {
+  test("작성 중(draft)은 작성자만 본다. lead·다른 멤버에게는 404", async () => {
     const draft = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "남의 초안", body: "", category: "defect", urgency: "normal" });
+    expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: draft.id, userId: w.lead.id })).toBeNull();
+    expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: draft.id, userId: w.dev.id })).toBeNull();
+    expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: draft.id, userId: w.req.id })).not.toBeNull();
+  });
+
+  test("AI 검토 중·AI로 해결된 남의 티켓은 읽기만 된다(동작·응답할 턴 없음)", async () => {
     const withdrawn = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "철회된 건", body: "", category: "defect", urgency: "normal" });
     await db.update(tickets).set({ status: "withdrawn_ai_resolved", withdrawKind: "joined_duplicate" }).where(eq(tickets.id, withdrawn.id));
-    for (const t of [draft, withdrawn]) {
-      expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.lead.id })).toBeNull();
-      expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.dev.id })).toBeNull();
-      expect(await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.req.id })).not.toBeNull();
+    const waiting = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "답변 대기 건", body: "", category: "defect", urgency: "normal" });
+    await db.update(tickets).set({ status: "awaiting_requester", reviewStage: "interview" }).where(eq(tickets.id, waiting.id));
+    await db.insert(ticketReviewTurns).values({ ticketId: waiting.id, stage: "interview", kind: "questions", round: 1, payload: { round: 1, questions: [] } });
+    for (const t of [withdrawn, waiting]) {
+      const d = await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.dev.id });
+      expect(d).not.toBeNull();
+      expect(d!.actions).toEqual([]);
+      expect(d!.openTurn).toBeNull();
+      const asLead = await getTicketDetail(db, { projectId: w.project.id, ticketId: t.id, userId: w.lead.id });
+      expect(asLead!.canSetUrgency).toBe(false);
     }
+    const mine = await getTicketDetail(db, { projectId: w.project.id, ticketId: waiting.id, userId: w.req.id });
+    expect(mine!.openTurn).not.toBeNull();
   });
 });
