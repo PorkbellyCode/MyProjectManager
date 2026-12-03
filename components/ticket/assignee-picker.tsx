@@ -147,7 +147,7 @@ export function AssigneePicker({
   const peopleOptions = peopleInGroup(options, value.groupId).map((p) => ({ id: p.id, text: p.name, sub: ROLE_LABEL[p.role] }));
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3">
         <Combo
           id={id}
           label="담당 그룹"

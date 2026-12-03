@@ -237,6 +237,8 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
   // dev는 그룹이 없으니 그룹을 비우고 사람을 고른다
   await groupPicker.click();
   await lead.page.getByRole("option", { name: /^선택 안 함/ }).click();
+  await expect(groupPicker).toContainText("선택 안 함");
+  await expect(lead.page.getByRole("listbox")).toHaveCount(0);
   await assign.getByRole("combobox", { name: "담당자" }).click();
   await lead.page.getByRole("option", { name: new RegExp(seed.dev.name) }).click();
   await assign.getByRole("button", { name: "지정하기" }).click();

@@ -102,9 +102,12 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
   await expect(comments(ai.page).getByText("요약 프롬프트 규칙을 확인하고 있어요")).toBeVisible();
 
   // 요청자: 알림(새 댓글)
-  await req.page.goto("/notifications");
+  // 댓글 저장(서버)이 끝나기 전에 알림 페이지를 열 수 있어, 보일 때까지 다시 연다.
   const note = req.page.getByRole("link", { name: /요약 결과가 이상해요/ }).filter({ hasText: "새 댓글이 있어요" }).first();
-  await expect(note).toBeVisible();
+  await expect(async () => {
+    await req.page.goto("/notifications");
+    await expect(note).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await note.click();
   await req.page.waitForURL(/\/tickets\/[0-9a-f-]{36}$/);
 

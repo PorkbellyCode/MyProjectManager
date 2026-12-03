@@ -73,7 +73,7 @@ export function ActionsPanel(p: ActionsPanelProps) {
   const primary = PRIMARY_ORDER.find(has);
   const base = { projectId: p.projectId, ticketId: p.ticketId, version: p.version };
   const v = { expectedVersion: p.version };
-  const leadQueue = p.status === "queued" && p.target === null;
+  const leadQueue = p.status === "queued" && !p.target.groupId && !p.target.userId;
   const rec = leadQueue && p.recommendation ? p.recommendation : null;
   const canClose = has("close") && p.closeReasons.some((r) => r !== "requester_withdrawn");
   const buttons = [
