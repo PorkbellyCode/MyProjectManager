@@ -27,7 +27,7 @@ export type GroupOption = { id: string; name: string; scope: string; memberIds: 
 export type TargetOptions = { people: PersonOption[]; groups: GroupOption[] };
 
 /** 프로젝트 멤버 전체(요청자 포함, 이름 표시용)와 그룹(이름순). */
-async function loadDirectory(db: Db, projectId: string) {
+export async function loadDirectory(db: Db, projectId: string): Promise<TargetOptions> {
   const [members, groupRows, memberRows] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, role: member.role })
@@ -213,7 +213,7 @@ export async function getTicketDetail(
 
   const turnItem = lastTurn ? timeline.find((i) => i.kind === "review_turn" && i.data.id === lastTurn.id) : undefined;
   const openTurn: OpenTurn | null =
-    t.status === "awaiting_requester" && lastTurn && !lastTurn.respondedAt
+    t.status === "awaiting_requester" && t.authorId === input.userId && lastTurn && !lastTurn.respondedAt
       ? {
           id: lastTurn.id,
           kind: lastTurn.kind,

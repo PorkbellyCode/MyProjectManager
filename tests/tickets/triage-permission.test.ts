@@ -12,7 +12,6 @@ import { memberPermissionEvents } from "@/lib/db/schema";
 import { createDraft, getActorCtx, performAction, setUrgency } from "@/lib/tickets/service";
 import { applyAction, availableActions, TransitionError, type ActorCtx, type TicketAction } from "@/lib/tickets/state-machine";
 import { listTickets } from "@/lib/tickets/list";
-import { viewsFor } from "@/lib/tickets/views";
 import { requestRereview } from "@/lib/review/rereview";
 import { upsertGroup, setGroupMembers } from "@/lib/groups/service";
 import { NO_TARGET } from "@/lib/tickets/targets";
@@ -86,18 +85,10 @@ describe("티켓 분류 권한(tickets.triage)", () => {
     await expect(setUrgency(db, { ticketId: t.id, to: "low", actorId: w.dev2.id })).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  test("리드 큐 탭을 본다(목록·뷰 목록), 권한 없는 개발자는 못 본다", async () => {
+  test("미배정 티켓은 목록의 미배정 필터로 찾는다(탭 대신)", async () => {
     const t = await leadQueueTicket();
-    const mine = await listTickets(db, { projectId: w.project.id, userId: w.dev.id, view: "lead" });
-    expect(mine.view).toBe("lead");
-    expect(mine.views).toContain("lead");
-    expect(mine.rows.map((r) => r.id)).toContain(t.id);
-    const other = await listTickets(db, { projectId: w.project.id, userId: w.dev2.id, view: "lead" });
-    expect(other.view).toBe("mine");
-    expect(other.views).not.toContain("lead");
-    expect(viewsFor("developer", new Set(["tickets.triage"]))).toContain("lead");
-    expect(viewsFor("developer")).not.toContain("lead");
-    expect(viewsFor("requester", new Set(["tickets.triage"]))).not.toContain("lead");
+    const r = await listTickets(db, { projectId: w.project.id, userId: w.dev.id, view: "all", group: ["none"] });
+    expect(r.rows.map((x) => x.id)).toContain(t.id);
   });
 
   test("AI 다시 검토는 리드 그대로(분류 권한자는 남의 티켓에 거부)", async () => {
