@@ -15,6 +15,7 @@ import { listTickets } from "@/lib/tickets/list";
 import { viewsFor } from "@/lib/tickets/views";
 import { requestRereview } from "@/lib/review/rereview";
 import { upsertGroup, setGroupMembers } from "@/lib/groups/service";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 type U = { id: string };
 let db: Db;
@@ -44,7 +45,7 @@ const act = async (t: { id: string; version: number }, action: TicketAction, u: 
   performAction(db, { ticketId: t.id, expectedVersion: t.version, action, actor: await ctx(u) });
 const leadQueueTicket = async () => {
   const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "분류 건", body: "", category: "defect", urgency: "normal" });
-  return act(d, { type: "submit", target: null }, w.req);
+  return act(d, { type: "submit", target: NO_TARGET }, w.req);
 };
 
 describe("티켓 분류 권한(tickets.triage)", () => {
@@ -55,8 +56,8 @@ describe("티켓 분류 권한(tickets.triage)", () => {
 
   test("리드 큐 대상 지정을 할 수 있다(권한 없는 개발자는 못 한다)", async () => {
     const t = await leadQueueTicket();
-    await expect(act(t, { type: "assignTarget", target: { kind: "group", groupId: w.g.id } }, w.dev2)).rejects.toBeInstanceOf(TransitionError);
-    const after = await act(t, { type: "assignTarget", target: { kind: "group", groupId: w.g.id } }, w.dev);
+    await expect(act(t, { type: "assignTarget", target: { groupId: w.g.id, userId: null } }, w.dev2)).rejects.toBeInstanceOf(TransitionError);
+    const after = await act(t, { type: "assignTarget", target: { groupId: w.g.id, userId: null } }, w.dev);
     expect(after).toMatchObject({ status: "queued", targetGroupId: w.g.id });
   });
 
@@ -67,15 +68,15 @@ describe("티켓 분류 권한(tickets.triage)", () => {
     expect(await act(t, { type: "close", reason: "wont_do" }, w.dev)).toMatchObject({ status: "closed", closeReason: "wont_do" });
   });
 
-  test("가져가기(claim)·다시 열기는 리드 그대로", async () => {
+  test("미배정 티켓 가져가기는 개발자 누구나(분류 권한과 무관), 다시 열기는 리드만", async () => {
     const t = await leadQueueTicket();
-    await expect(act(t, { type: "claim" }, w.dev)).rejects.toBeInstanceOf(TransitionError);
+    expect((await act(t, { type: "claim" }, w.dev2)).assigneeId).toBe(w.dev2.id);
     const actions = availableActions(
-      { status: "queued", authorId: w.req.id, targetUserId: null, targetGroupId: null, assigneeId: null },
+      { status: "queued", authorId: w.req.id, targetGroupId: null, assigneeId: null },
       await ctx(w.dev),
     );
     expect(actions).toContain("assignTarget");
-    expect(actions).not.toContain("claim");
+    expect(actions).toContain("claim");
     expect(actions).not.toContain("reopenClosed");
   });
 
@@ -114,8 +115,8 @@ describe("티켓 분류 권한(tickets.triage)", () => {
 
   test("system·권한 필드 없는 행위자는 영향 없음", () => {
     const system: ActorCtx = { userId: null, role: "system", groupIds: [], permissions: new Set() };
-    const t = { status: "queued" as const, authorId: "a", targetUserId: null, targetGroupId: null, assigneeId: null };
-    expect(() => applyAction(t, { type: "assignTarget", target: null }, system)).toThrow(TransitionError);
+    const t = { status: "queued" as const, authorId: "a", targetGroupId: null, assigneeId: null };
+    expect(() => applyAction(t, { type: "assignTarget", target: NO_TARGET }, system)).toThrow(TransitionError);
   });
 });
 
@@ -165,13 +166,13 @@ describe("분류 권한 정리(fix round 1)", () => {
     await set(u.id, false);
     await expect(setUrgency(db, { ticketId: t.id, to: "low", actorId: u.id })).rejects.toBeInstanceOf(ForbiddenError);
     const fresh = await leadQueueTicket();
-    await expect(act(fresh, { type: "assignTarget", target: null }, u)).rejects.toBeInstanceOf(TransitionError);
+    await expect(act(fresh, { type: "assignTarget", target: NO_TARGET }, u)).rejects.toBeInstanceOf(TransitionError);
     expect(staleActor.permissions.has("tickets.triage")).toBe(true); // 이전에 만든 문맥이 아니라 새로 읽은 값이 기준
   });
 
   test("리드 큐가 아닌 티켓도 안 하기로 함 종결이 된다", async () => {
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "그룹 건", body: "", category: "defect", urgency: "normal" });
-    const t = await act(d, { type: "submit", target: { kind: "group", groupId: w.g.id } }, w.req);
+    const t = await act(d, { type: "submit", target: { groupId: w.g.id, userId: null } }, w.req);
     expect(await act(t, { type: "close", reason: "wont_do" }, w.dev)).toMatchObject({ status: "closed", closeReason: "wont_do" });
   });
 

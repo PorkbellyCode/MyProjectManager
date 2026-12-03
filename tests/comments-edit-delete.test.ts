@@ -16,6 +16,7 @@ import {
 import type { BlobStore } from "@/lib/storage/blob-store";
 import { getTimeline } from "@/lib/tickets/timeline";
 import { createDraft, getActorCtx, performAction, TicketNotFoundError } from "@/lib/tickets/service";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 let PID = "";
 const key = (n: number) => `projects/${PID}/2026/00000000-0000-0000-0000-00000000000${n}.png`;
@@ -71,7 +72,7 @@ describe("editComment / deleteComment (PGlite)", () => {
     return performAction(db, {
       ticketId: d.id,
       expectedVersion: d.version,
-      action: { type: "submit", target: null },
+      action: { type: "submit", target: NO_TARGET },
       actor: await getActorCtx(db, w.project.id, w.req.id),
     });
   }

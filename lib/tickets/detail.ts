@@ -2,7 +2,7 @@ import { getSummaryFeedback, type SummaryFeedback } from "@/lib/feedback/service
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { getAiReadiness } from "@/lib/ai/readiness";
-import { groups, member, projects, ticketEvents, ticketReviewTurns, ticketSummaries, tickets, user, type AiProvider } from "@/lib/db/schema";
+import { groupMembers, groups, member, projects, ticketEvents, ticketReviewTurns, ticketSummaries, tickets, user, type AiProvider } from "@/lib/db/schema";
 import type { ReviewTurnKind, SummaryOrigin } from "@/lib/db/schema/review";
 import type { CloseReason } from "@/lib/db/schema/tickets";
 import { isMemberRole, type MemberRole } from "@/lib/auth-roles";
@@ -10,7 +10,8 @@ import { getMembership } from "@/lib/access";
 import { can, canTriage, getPermissions } from "@/lib/permissions";
 import { availableActions, applyAction, type ActionType, type ActorCtx } from "./state-machine";
 import { getActorCtx, type Ticket } from "./service";
-import type { Target } from "./targets";
+import { targetOf, type Target } from "./targets";
+import { toTarget } from "./target-label";
 import { getTimeline, type TimelineItem } from "./timeline";
 import { canSeeTicket, isSubmittedStatus } from "./visibility";
 import { isEditableStatus } from "./edit";
@@ -21,12 +22,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const isUuid = (s: string) => UUID_RE.test(s);
 
 export type PersonOption = { id: string; name: string; role: MemberRole };
-export type GroupOption = { id: string; name: string; scope: string };
+/** memberIds: 그 그룹의 사람 id(담당 그룹·담당자 고르기에서 서로 좁힐 때 쓴다). */
+export type GroupOption = { id: string; name: string; scope: string; memberIds: string[] };
 export type TargetOptions = { people: PersonOption[]; groups: GroupOption[] };
 
 /** 프로젝트 멤버 전체(요청자 포함, 이름 표시용)와 그룹(이름순). */
 async function loadDirectory(db: Db, projectId: string) {
-  const [members, groupRows] = await Promise.all([
+  const [members, groupRows, memberRows] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, role: member.role })
       .from(projects)
@@ -39,9 +41,15 @@ async function loadDirectory(db: Db, projectId: string) {
       .from(groups)
       .where(eq(groups.projectId, projectId))
       .orderBy(asc(groups.name)),
+    db
+      .select({ groupId: groupMembers.groupId, userId: groupMembers.userId })
+      .from(groupMembers)
+      .innerJoin(groups, eq(groups.id, groupMembers.groupId))
+      .where(eq(groups.projectId, projectId)),
   ]);
   const people = members.flatMap((m) => (isMemberRole(m.role) ? [{ id: m.id, name: m.name, role: m.role }] : []));
-  return { people, groups: groupRows };
+  const membersOf = (groupId: string) => memberRows.filter((r) => r.groupId === groupId).map((r) => r.userId);
+  return { people, groups: groupRows.map((g) => ({ ...g, memberIds: membersOf(g.id) })) };
 }
 
 /** 담당 대상 고르기 목록: 사람(요청자 역할 제외)과 그룹. 호출하는 쪽이 멤버 검사를 한다. */
@@ -70,8 +78,7 @@ export async function getNewTicketContext(db: Db, projectId: string, userId: str
   return { project: { id: p.id, name: p.name, aiAvailable: readiness.ticketReview.ok, provider: p.defaultProvider }, viewerRole: m.role, targets };
 }
 
-export const targetOf = (t: Pick<Ticket, "targetUserId" | "targetGroupId">): Target =>
-  t.targetUserId ? { kind: "user", userId: t.targetUserId } : t.targetGroupId ? { kind: "group", groupId: t.targetGroupId } : null;
+export { targetOf } from "./targets";
 
 export type TicketView = Pick<
   Ticket,
@@ -313,7 +320,7 @@ export async function getTicketDetail(
       m.role !== "requester" &&
       !canApply(shape, actor, { type: "close", reason: "wont_do" }) &&
       ["assigned", "in_progress", "on_hold"].includes(t.status) &&
-      (t.assigneeId === input.userId || (t.status === "assigned" && t.targetUserId === input.userId)),
+      t.assigneeId === input.userId,
     canSetUrgency:
       (isAuthor || canTriage({ role: m.role, permissions: actor.permissions })) &&
       t.status !== "closed" &&
@@ -350,16 +357,12 @@ function findRecommendation(
 ): TicketDetail["aiRecommendation"] {
   const item = timeline.findLast((i) => i.kind === "event" && i.data.type === "ai_note" && (i.data.to as { note?: string } | null)?.note === "target_recommendation");
   if (!item) return null;
-  const to = item.data.to as { target?: { kind?: string; userId?: string; groupId?: string } | null; reason?: string };
-  const target = to.target;
-  if (!target) return null;
-  if (target.kind === "group" && target.groupId && dir.groups.some((g) => g.id === target.groupId)) {
-    return { target: { kind: "group", groupId: target.groupId }, reason: String(to.reason ?? ""), provider: providerFor(timeline) };
-  }
-  if (target.kind === "user" && target.userId && dir.people.some((p) => p.id === target.userId && p.role !== "requester")) {
-    return { target: { kind: "user", userId: target.userId }, reason: String(to.reason ?? ""), provider: providerFor(timeline) };
-  }
-  return null;
+  const to = item.data.to as { target?: unknown; reason?: string };
+  const target = toTarget(to.target);
+  const groupOk = !target.groupId || dir.groups.some((g) => g.id === target.groupId);
+  const userOk = !target.userId || dir.people.some((p) => p.id === target.userId && p.role !== "requester");
+  if ((!target.groupId && !target.userId) || !groupOk || !userOk) return null;
+  return { target, reason: String(to.reason ?? ""), provider: providerFor(timeline) };
 }
 
 const providerFor = (timeline: TimelineItem[]) =>

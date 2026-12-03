@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { asc, eq } from "drizzle-orm";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 vi.mock("@/lib/env", () => ({ env: { MPM_FAKE_AI: "1", APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" } }));
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
@@ -38,7 +39,7 @@ describe("가짜 AI 규칙 표(MPM_FAKE_AI=1, R3)", () => {
     await performAction(db, {
       ticketId: origin.id,
       expectedVersion: origin.version,
-      action: { type: "submit", target: null },
+      action: { type: "submit", target: NO_TARGET },
       actor: await getActorCtx(db, project.id, lead.id),
     });
     // 초안은 후보가 되지 않는다.
@@ -115,10 +116,10 @@ describe("가짜 AI 규칙 표(MPM_FAKE_AI=1, R3)", () => {
     await drain();
     turn = await openTurn(t.id);
     expect(turn.kind).toBe("ready");
-    expect(turn.payload).toMatchObject({ target: { kind: "group", groupId: w.back.id }, reason: "'백엔드' 그룹의 담당 범위와 가장 가까워 보여요." });
+    expect(turn.payload).toMatchObject({ target: { groupId: w.back.id, userId: null }, reason: "'백엔드' 그룹의 담당 범위와 가장 가까워 보여요." });
 
     cur = await get(t.id);
-    await submitTicket(db, { ticketId: t.id, expectedVersion: cur.version, actor, target: { kind: "group", groupId: w.front.id } });
+    await submitTicket(db, { ticketId: t.id, expectedVersion: cur.version, actor, target: { groupId: w.front.id, userId: null } });
     await drain();
     const [s] = await db.select().from(ticketSummaries).where(eq(ticketSummaries.ticketId, t.id));
     expect(s.generatedFrom).toBe("interview");
@@ -134,7 +135,7 @@ describe("가짜 AI 규칙 표(MPM_FAKE_AI=1, R3)", () => {
       return respondWithRules(ctx, db);
     });
     const { t, actor } = await newTicket("문구 바꿔 주세요", "알림 설명이 길어요");
-    await submitTicket(db, { ticketId: t.id, expectedVersion: t.version, actor, target: null });
+    await submitTicket(db, { ticketId: t.id, expectedVersion: t.version, actor, target: NO_TARGET });
     await drain();
     expect(calls).toHaveLength(0);
     expect(await db.select().from(ticketSummaries).where(eq(ticketSummaries.ticketId, t.id))).toHaveLength(0);

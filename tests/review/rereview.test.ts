@@ -9,7 +9,7 @@ import type { Db } from "@/lib/db";
 import { aiJudgments, jobs, notifications, ticketEvents, ticketSummaries, tickets } from "@/lib/db/schema";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
 import { deleteAiKey } from "@/lib/ai/keys";
-import type { Target } from "@/lib/tickets/targets";
+import { NO_TARGET, type Target } from "@/lib/tickets/targets";
 import { createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import { AiUnavailableError } from "@/lib/review/pipeline";
 import { lastSummarizeFailure, requestRereview } from "@/lib/review/rereview";
@@ -54,7 +54,7 @@ describe("AI 다시 검토 (PGlite)", () => {
   });
 
   /** 기본은 인터뷰 답변이 있는 제출 티켓. withInterview=false면 초안에서 바로 제출한 티켓. */
-  async function submitted(target: Target = null, withInterview = true) {
+  async function submitted(target: Target = NO_TARGET, withInterview = true) {
     const d = await createDraft(db, { projectId: w.project.id, authorId: w.req.id, title: "제목", body: "본문", category: "defect", urgency: "normal" });
     const t = await performAction(db, {
       ticketId: d.id,
@@ -141,7 +141,7 @@ describe("AI 다시 검토 (PGlite)", () => {
   });
 
   test("인터뷰 없이 제출한 티켓은 다시 검토를 요청할 수 없다(작업·이벤트 없음)", async () => {
-    const t = await submitted(null, false);
+    const t = await submitted(NO_TARGET, false);
     const err = await requestRereview(db, { ticketId: t.id, actorId: w.req.id }).catch((e) => e);
     expect(err).toBeInstanceOf(ForbiddenError);
     expect(err.message).toBe("AI 인터뷰를 거친 티켓만 다시 검토할 수 있어요.");

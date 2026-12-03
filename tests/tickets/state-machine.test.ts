@@ -2,16 +2,16 @@ import { describe, expect, test } from "vitest";
 import {
   applyAction,
   availableActions,
+  placeByTarget,
   TransitionError,
   type ActorCtx,
   type TicketShape,
 } from "@/lib/tickets/state-machine";
-import type { Target } from "@/lib/tickets/targets";
+import { NO_TARGET, type Target } from "@/lib/tickets/targets";
 
 const base: TicketShape = {
   status: "draft",
   authorId: "a1",
-  targetUserId: null,
   targetGroupId: null,
   assigneeId: null,
 };
@@ -22,7 +22,8 @@ const inProgress = (assigneeId: string, o: Partial<TicketShape> = {}) =>
 const onHold = (assigneeId: string) => t({ status: "on_hold", assigneeId });
 const queuedGroup = (groupId: string) => t({ status: "queued", targetGroupId: groupId });
 const queuedLead = () => t({ status: "queued" });
-const assignedTo = (userId: string) => t({ status: "assigned", targetUserId: userId });
+const assignedTo = (userId: string, groupId: string | null = null) =>
+  t({ status: "assigned", assigneeId: userId, targetGroupId: groupId });
 const resolved = (assigneeId = "d1") => t({ status: "resolved", assigneeId });
 const aiReviewing = () => t({ status: "ai_reviewing" });
 const awaiting = () => t({ status: "awaiting_requester" });
@@ -37,8 +38,9 @@ const lead = (userId = "l1"): ActorCtx => ({ userId, role: "lead", groupIds: [],
 const author = (): ActorCtx => ({ userId: "a1", role: "requester", groupIds: [], permissions: new Set() });
 const system = (): ActorCtx => ({ userId: null, role: "system", groupIds: [], permissions: new Set() });
 
-const grp = (groupId: string): Target => ({ kind: "group", groupId });
-const usr = (userId: string): Target => ({ kind: "user", userId });
+const grp = (groupId: string): Target => ({ groupId, userId: null });
+const usr = (userId: string): Target => ({ groupId: null, userId });
+const none = NO_TARGET;
 
 describe("전이 표: 각 행 성공", () => {
   test("draft → ai_reviewing (작성자)", () =>
@@ -63,19 +65,18 @@ describe("전이 표: 각 행 성공", () => {
     for (const s of ["draft", "ai_reviewing", "awaiting_requester"] as const) {
       expect(applyAction(t({ status: s }), { type: "submit", target: usr("d1") }, author())).toMatchObject({
         status: "assigned",
-        targetUserId: "d1",
         targetGroupId: null,
-        assigneeId: null,
+        assigneeId: "d1",
       });
       expect(applyAction(t({ status: s }), { type: "submit", target: grp("g1") }, author())).toMatchObject({
         status: "queued",
         targetGroupId: "g1",
-        targetUserId: null,
+        assigneeId: null,
       });
-      expect(applyAction(t({ status: s }), { type: "submit", target: null }, author())).toMatchObject({
+      expect(applyAction(t({ status: s }), { type: "submit", target: none }, author())).toMatchObject({
         status: "queued",
         targetGroupId: null,
-        targetUserId: null,
+        assigneeId: null,
       });
     }
   });
@@ -101,19 +102,19 @@ describe("전이 표: 각 행 성공", () => {
     });
     expect(applyAction(queuedLead(), { type: "assignTarget", target: usr("d2") }, lead())).toMatchObject({
       status: "assigned",
-      targetUserId: "d2",
+      assigneeId: "d2",
     });
   });
-  test("transfer: assigned/queued/in_progress, 담당자를 비운다", () => {
+  test("transfer: assigned/queued/in_progress, 새 대상으로 다시 놓는다", () => {
     expect(
       applyAction(assignedTo("d1"), { type: "transfer", target: usr("d2"), reason: "내 일 아님" }, dev("d1")),
-    ).toMatchObject({ status: "assigned", targetUserId: "d2", assigneeId: null });
+    ).toMatchObject({ status: "assigned", targetGroupId: null, assigneeId: "d2" });
     expect(
-      applyAction(queuedGroup("g1"), { type: "transfer", target: null, reason: "범위 밖" }, dev("d1", ["g1"])),
-    ).toMatchObject({ status: "queued", targetGroupId: null, targetUserId: null, assigneeId: null });
+      applyAction(queuedGroup("g1"), { type: "transfer", target: none, reason: "범위 밖" }, dev("d1", ["g1"])),
+    ).toMatchObject({ status: "queued", targetGroupId: null, assigneeId: null });
     expect(
       applyAction(inProgress("d1"), { type: "transfer", target: usr("d2"), reason: "인수인계" }, lead()),
-    ).toMatchObject({ status: "assigned", targetUserId: "d2", assigneeId: null });
+    ).toMatchObject({ status: "assigned", targetGroupId: null, assigneeId: "d2" });
   });
   test("hold / resume / resolve", () => {
     expect(applyAction(inProgress("d1"), { type: "hold", reason: "대기" }, dev("d1"))).toEqual({
@@ -155,14 +156,14 @@ describe("전이 표: 각 행 성공", () => {
     const closed = t({ status: "closed", closeReason: undefined } as Partial<TicketShape>);
     expect(
       applyAction({ ...closed, lastAssigneeId: "d1" }, { type: "reopenClosed" }, lead()),
-    ).toMatchObject({ status: "assigned", targetUserId: "d1", assigneeId: null });
+    ).toMatchObject({ status: "assigned", assigneeId: "d1" });
     // lastAssigneeId 없이 assigneeId만 남아 있어도(close는 비우지 않음) 그 사람에게 간다
     expect(
       applyAction({ ...closed, assigneeId: "d1" }, { type: "reopenClosed" }, lead()),
-    ).toMatchObject({ status: "assigned", targetUserId: "d1", assigneeId: null });
+    ).toMatchObject({ status: "assigned", assigneeId: "d1" });
     expect(applyAction(closed, { type: "reopenClosed" }, lead())).toMatchObject({
       status: "queued",
-      targetUserId: null,
+      assigneeId: null,
       targetGroupId: null,
     });
   });
@@ -186,7 +187,7 @@ describe("거부와 검증", () => {
   test("resolved에서 시스템은 아무것도 못 한다(자동 종결 없음)", () =>
     expect(availableActions(resolved(), system())).toEqual([]));
   test("AI 검토 중에도 작성자는 제출할 수 있다", () =>
-    expect(applyAction(aiReviewing(), { type: "submit", target: null }, author())).toMatchObject({
+    expect(applyAction(aiReviewing(), { type: "submit", target: none }, author())).toMatchObject({
       status: "queued",
     }));
   test("availableActions: 대상 개발자 + assigned", () =>
@@ -197,7 +198,7 @@ describe("거부와 검증", () => {
     expect(() => applyAction(t({ status: "closed" }), { type: "close", reason: "other", note: "x" }, lead())).toThrow(
       /invalid_transition/,
     );
-    expect(() => applyAction(queuedGroup("g1"), { type: "assignTarget", target: null }, lead())).toThrow(
+    expect(() => applyAction(queuedGroup("g1"), { type: "assignTarget", target: none }, lead())).toThrow(
       /invalid_transition/,
     );
   });
@@ -226,7 +227,7 @@ describe("거부와 검증", () => {
     expect(() => applyAction(resolved(), { type: "reopen", reason: "" }, author())).toThrow(/reason_required/);
   });
   test("AI(system)는 stageReady/stageFailed 외에는 할 수 없다", () => {
-    expect(() => applyAction(aiReviewing(), { type: "submit", target: null }, system())).toThrow(/forbidden/);
+    expect(() => applyAction(aiReviewing(), { type: "submit", target: none }, system())).toThrow(/forbidden/);
     expect(() => applyAction(queuedLead(), { type: "claim" }, system())).toThrow(/forbidden/);
     expect(availableActions(aiReviewing(), system()).sort()).toEqual(["stageFailed", "stageReady"]);
   });
@@ -236,7 +237,7 @@ describe("거부와 검증", () => {
     expect(() => applyAction(inProgress("d1"), { type: "hold", reason: "x" }, dev("d2"))).toThrow(/forbidden/);
     expect(() => applyAction(inProgress("d1"), { type: "resolve" }, dev("d2"))).toThrow(/forbidden/);
     expect(() =>
-      applyAction(inProgress("d1"), { type: "transfer", target: null, reason: "x" }, dev("d2")),
+      applyAction(inProgress("d1"), { type: "transfer", target: none, reason: "x" }, dev("d2")),
     ).toThrow(/forbidden/);
   });
   test("assigned 대상자는 duplicate·resolved_confirmed로만 종결(R1), wont_do는 불가", () => {
@@ -256,4 +257,52 @@ describe("거부와 검증", () => {
     expect(availableActions(resolved(), author()).sort()).toEqual(["close", "confirmFixed", "reopen"]);
     expect(availableActions(t({ status: "draft" }), author()).sort()).toEqual(["requestReview", "submit"]);
   });
+});
+
+describe("담당 그룹 + 담당자", () => {
+  test("담당자만 고르면 배정됨, 담당자 = 그 사람", () =>
+    expect(placeByTarget({ groupId: null, userId: "u1" })).toEqual({ status: "assigned", targetGroupId: null, assigneeId: "u1" }));
+  test("그룹만 고르면 큐 대기", () =>
+    expect(placeByTarget({ groupId: "g1", userId: null })).toEqual({ status: "queued", targetGroupId: "g1", assigneeId: null }));
+  test("그룹과 담당자를 둘 다 고르면 배정됨 + 그룹 유지", () =>
+    expect(placeByTarget({ groupId: "g1", userId: "u1" })).toEqual({ status: "assigned", targetGroupId: "g1", assigneeId: "u1" }));
+  test("배정됨 티켓: 같은 그룹원이 가져가면 담당자 이관 + 진행중", () =>
+    expect(applyAction(assignedTo("d1", "g1"), { type: "claim" }, dev("d2", ["g1"]))).toEqual({ status: "in_progress", assigneeId: "d2" }));
+  test("배정됨 티켓: 리드도 가져갈 수 있다", () =>
+    expect(applyAction(assignedTo("d1", "g1"), { type: "claim" }, lead())).toEqual({ status: "in_progress", assigneeId: "l1" }));
+  test("배정됨 티켓: 다른 그룹 개발자는 가져갈 수 없다", () =>
+    expect(() => applyAction(assignedTo("d1", "g1"), { type: "claim" }, dev("d2", ["g2"]))).toThrow(/forbidden/));
+  test("배정됨 티켓: 그룹 없는 배정은 리드만 가져간다", () => {
+    expect(() => applyAction(assignedTo("d1"), { type: "claim" }, dev("d2", ["g1"]))).toThrow(/forbidden/);
+    expect(applyAction(assignedTo("d1"), { type: "claim" }, lead())).toEqual({ status: "in_progress", assigneeId: "l1" });
+  });
+  test("배정됨 티켓: 담당자 본인은 가져가기가 아니라 수락", () => {
+    expect(() => applyAction(assignedTo("d1", "g1"), { type: "claim" }, dev("d1", ["g1"]))).toThrow(/forbidden/);
+    expect(applyAction(assignedTo("d1", "g1"), { type: "accept" }, dev("d1", ["g1"]))).toEqual({ status: "in_progress", assigneeId: "d1" });
+  });
+  test("배정됨 티켓: 담당자가 아닌 사람은 수락할 수 없다", () =>
+    expect(() => applyAction(assignedTo("d1", "g1"), { type: "accept" }, dev("d2", ["g1"]))).toThrow(/forbidden/));
+  test("미배정 큐: 개발자 누구나 가져간다, 요청자는 못 한다", () => {
+    expect(applyAction(queuedLead(), { type: "claim" }, dev("d9"))).toEqual({ status: "in_progress", assigneeId: "d9" });
+    expect(() => applyAction(queuedLead(), { type: "claim" }, author())).toThrow(/forbidden/);
+  });
+  test("진행중·보류 티켓은 가져가기 불가", () => {
+    expect(() => applyAction(inProgress("d1", { targetGroupId: "g1" }), { type: "claim" }, dev("d2", ["g1"]))).toThrow(/invalid_transition/);
+    expect(() => applyAction(onHold("d1"), { type: "claim" }, lead())).toThrow(/invalid_transition/);
+  });
+  test("미배정 큐 배정(assignTarget)은 분류 권한자만", () => {
+    expect(() => applyAction(queuedLead(), { type: "assignTarget", target: usr("d2") }, dev("d1"))).toThrow(/forbidden/);
+    const triager: ActorCtx = { ...dev("d1"), permissions: new Set(["tickets.triage"]) };
+    expect(applyAction(queuedLead(), { type: "assignTarget", target: { groupId: "g1", userId: "d2" } }, triager)).toEqual({
+      status: "assigned",
+      targetGroupId: "g1",
+      assigneeId: "d2",
+    });
+  });
+  test("reopenClosed: 이전 담당자와 그룹으로 배정됨", () =>
+    expect(
+      applyAction(t({ status: "closed", targetGroupId: "g1", assigneeId: "d1" }), { type: "reopenClosed" }, lead()),
+    ).toMatchObject({ status: "assigned", targetGroupId: "g1", assigneeId: "d1", closeReason: null }));
+  test("availableActions: 같은 그룹원 + 배정됨 → 가져가기", () =>
+    expect(availableActions(assignedTo("d1", "g1"), dev("d2", ["g1"])).sort()).toEqual(["claim"]));
 });

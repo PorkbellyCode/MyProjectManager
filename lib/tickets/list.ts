@@ -62,9 +62,9 @@ function viewWhere(view: TicketView, a: ActorCtx, hasStatusFilter: boolean): SQL
   const me = a.userId!;
   switch (view) {
     case "mine":
-      // R1: 대상 사람이 나 또는 담당자가 나. 상태 필터가 없으면 끝난 티켓은 뺀다.
+      // R1: 담당자가 나. 상태 필터가 없으면 끝난 티켓은 뺀다.
       return and(
-        or(eq(tickets.targetUserId, me), eq(tickets.assigneeId, me)),
+        eq(tickets.assigneeId, me),
         submittedOnly(),
         hasStatusFilter ? undefined : notInArray(tickets.status, DONE),
       );
@@ -73,7 +73,7 @@ function viewWhere(view: TicketView, a: ActorCtx, hasStatusFilter: boolean): SQL
       return and(eq(tickets.status, "queued"), inArray(tickets.targetGroupId, a.groupIds));
     case "lead":
       if (!viewsFor(a.role as MemberRole, a.permissions).includes("lead")) return sql`false`;
-      return and(eq(tickets.status, "queued"), isNull(tickets.targetGroupId), isNull(tickets.targetUserId));
+      return and(eq(tickets.status, "queued"), isNull(tickets.targetGroupId), isNull(tickets.assigneeId));
     case "confirm":
       return and(eq(tickets.status, "resolved"), a.role === "lead" ? undefined : eq(tickets.authorId, me));
     case "all":
@@ -109,7 +109,6 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
   // 탭 뱃지 개수는 필터와 상관없는 뷰 전체 개수다(제품 결정 5-8). 필터를 걸면 화면이 "N건 중 M건"으로 보여 준다.
   const unfiltered = (v: TicketView) => and(eq(tickets.projectId, input.projectId), visibleTo(actor.userId!), viewWhere(v, actor, false));
 
-  const targetUser = alias(user, "target_user");
   const assignee = alias(user, "assignee");
   const author = alias(user, "author");
 
@@ -122,9 +121,7 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
         category: tickets.category,
         urgency: tickets.urgency,
         status: tickets.status,
-        targetUserId: tickets.targetUserId,
         targetGroupId: tickets.targetGroupId,
-        targetUserName: targetUser.name,
         targetGroupName: groups.name,
         assigneeName: assignee.name,
         authorName: author.name,
@@ -132,7 +129,6 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
         total: sql<number>`count(*) over()`,
       })
       .from(tickets)
-      .leftJoin(targetUser, eq(targetUser.id, tickets.targetUserId))
       .leftJoin(groups, eq(groups.id, tickets.targetGroupId))
       .leftJoin(assignee, eq(assignee.id, tickets.assigneeId))
       .innerJoin(author, eq(author.id, tickets.authorId))
@@ -163,9 +159,7 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
       category: r.category,
       urgency: r.urgency,
       status: r.status,
-      target: r.targetUserId
-        ? { kind: "user", label: r.targetUserName ?? "프로젝트에 없는 사람" }
-        : r.targetGroupId
+      target: r.targetGroupId
           ? { kind: "group", label: r.targetGroupName ?? "삭제된 그룹" }
           : { kind: "lead", label: "리드 큐" },
       assigneeName: r.assigneeName,

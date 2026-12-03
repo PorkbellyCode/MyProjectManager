@@ -4,6 +4,7 @@ import { createTestDb } from "../helpers/db";
 import { seedAnsweredInterview } from "../helpers/interview";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
+import { NO_TARGET } from "@/lib/tickets/targets";
 import type { Db } from "@/lib/db";
 import { aiFeedback, aiJudgments, member, ticketSummaries, tickets } from "@/lib/db/schema";
 import type { runRoleAgent } from "@/lib/ai/run-agent";
@@ -57,7 +58,7 @@ describe("AI 검토 결과 평가 (PGlite)", () => {
       ticketId: d.id,
       expectedVersion: d.version,
       actor: await getActorCtx(db, w.project.id, w.req.id),
-      target: null,
+      target: NO_TARGET,
     });
     if (withSummary) {
       await seedAnsweredInterview(db, d.id);

@@ -32,6 +32,7 @@ import {
   type ReviewDeps,
 } from "@/lib/review/pipeline";
 import { DEDUP_CRITERIA } from "@/lib/agents/dedup";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
@@ -82,7 +83,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
       category: "defect",
       urgency: "normal",
     });
-    return performAction(db, { ticketId: t.id, expectedVersion: t.version, action: { type: "submit", target: null }, actor: await ctxOf(authorId) });
+    return performAction(db, { ticketId: t.id, expectedVersion: t.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(authorId) });
   }
 
   async function reviewing(title = "로그인이 안 돼요") {
@@ -402,7 +403,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const t = await reviewing();
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: fakeRun(new Error("x")) });
     const cur = await get(t.id);
-    await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+    await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
     expect((await get(t.id)).status).toBe("queued");
   });
 
@@ -411,7 +412,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const t = await reviewing();
     const run: Run = (async () => {
       const cur = await get(t.id);
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
       return { output: { candidates: [{ ticketId: origin.id, reason: "r", differences: "" }] }, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
     }) as Run;
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: run });
@@ -424,7 +425,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const t = await reviewing();
     const run: Run = (async () => {
       const cur = await get(t.id);
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
       throw new Error("late failure");
     }) as Run;
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: run });
@@ -439,7 +440,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     const run: Run = (async () => {
       calls++;
       const cur = await get(t.id);
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
       return { output: NONE_DEDUP, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
     }) as Run;
     await db.delete(jobs);
@@ -538,7 +539,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
   test("시작 시 ai_reviewing이 아니면(이미 제출) discarded만 남긴다", async () => {
     const t = await reviewing();
     const cur = await get(t.id);
-    await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+    await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
     const now = await get(t.id);
     await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: now.version }, deps(NONE_DEDUP));
     expect((await get(t.id)).status).toBe("queued");

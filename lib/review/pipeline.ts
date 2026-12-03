@@ -37,7 +37,8 @@ import {
 } from "@/lib/review/records";
 import { ConflictError, performAction, subscribe, TicketNotFoundError, type Ticket } from "@/lib/tickets/service";
 import { TransitionError, type ActorCtx } from "@/lib/tickets/state-machine";
-import type { Target } from "@/lib/tickets/targets";
+import { NO_TARGET, targetOf, type Target } from "@/lib/tickets/targets";
+import { toTarget } from "@/lib/tickets/target-label";
 import { URGENCY_LABEL } from "@/lib/tickets/labels";
 
 export const FAILED_MESSAGE = "AI 검토에 실패했어요. 그대로 제출할 수 있어요.";
@@ -459,7 +460,7 @@ async function runInterviewStage(db: Db, t: Ticket, version: number, profile: Ag
 async function runRecommendStage(db: Db, t: Ticket, version: number, profile: AgentProfile, b: JudgmentBase, deps: ReviewDeps): Promise<void> {
   // 요청자가 대상을 이미 정했으면 모델을 부르지 않는다(형준 결정: 토큰 절약, 판단 기록·타임라인 없음).
   // 제출 준비 카드는 추천이 없으면 요청자가 고른 대상을 기본값으로 보여준다.
-  if (t.targetUserId || t.targetGroupId) {
+  if (t.assigneeId || t.targetGroupId) {
     try {
       await db.transaction(async (tx) => {
         await insertTurn(tx, t.id, "recommend", "ready", NO_RECOMMENDATION satisfies Recommendation, null);
@@ -571,11 +572,7 @@ export async function answerResolution(
     } else {
       const [cur] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
       if (!cur) throw new TicketNotFoundError();
-      const target: Target = cur.targetUserId
-        ? { kind: "user", userId: cur.targetUserId }
-        : cur.targetGroupId
-          ? { kind: "group", groupId: cur.targetGroupId }
-          : null;
+      const target: Target = targetOf(cur);
       const t = await performAction(tx, { ticketId: input.ticketId, expectedVersion: input.expectedVersion, action: { type: "submit", target }, actor: input.actor });
       await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
     }
@@ -642,7 +639,7 @@ export async function answerQuestions(db: Db, input: AnswerBase & { answers: Ans
  * - 검토 중에 제출하면 진행 중인 작업의 결과는 version 확인에서 버려진다.
  */
 export async function submitTicket(db: Db, input: AnswerBase & { target: Target }): Promise<Ticket> {
-  const target: Target = input.target ?? null;
+  const target: Target = input.target ?? NO_TARGET;
   let aiReady = false;
   const updated = await db.transaction(async (tx) => {
     const [before] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
@@ -658,7 +655,7 @@ export async function submitTicket(db: Db, input: AnswerBase & { target: Target 
       .orderBy(desc(ticketReviewTurns.createdAt))
       .limit(1);
     if (rec) {
-      const recommended = (rec.payload as Recommendation).target ?? null;
+      const recommended = toTarget((rec.payload as Recommendation).target);
       await tx.insert(ticketEvents).values({
         ticketId: t.id,
         actorId: input.actor.userId,

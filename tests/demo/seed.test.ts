@@ -99,8 +99,8 @@ describe("시연 시드", () => {
     const [rules] = await db.select({ id: domainDocs.id }).from(domainDocs).where(and(eq(domainDocs.projectId, projectId), eq(domainDocs.title, DOMAIN_DOC_TITLES.rules)));
     expect(resV?.evidence).toEqual([expect.objectContaining({ ref: `doc:${rules.id}` })]);
 
-    const rec = (await respondWithRules(ctxFor("대상 추천", t), db)) as { target: { groupId: string } };
-    expect(rec.target.groupId).toBeTruthy();
+    const rec = (await respondWithRules(ctxFor("대상 추천", t), db)) as { groupId: string };
+    expect(rec.groupId).toBeTruthy();
   }, 60_000);
 
   test("다른 프로젝트에서는 시드 규칙이 맞지 않는다", async () => {

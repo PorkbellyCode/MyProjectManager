@@ -25,6 +25,7 @@ import {
   type Question,
 } from "@/lib/agents/interview";
 import { RecommendResult } from "@/lib/agents/recommend";
+import { NO_TARGET } from "@/lib/tickets/targets";
 
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
@@ -140,7 +141,7 @@ describe("질문 정규화 (순수)", () => {
   test("스키마: InterviewResult / RecommendResult", () => {
     expect(InterviewResult.parse({ done: true, questions: [] })).toEqual({ done: true, questions: [] });
     expect(() => InterviewResult.parse({ done: "x" })).toThrow();
-    expect(RecommendResult.parse({ target: null, reason: "", evidence: [] }).target).toBeNull();
+    expect(RecommendResult.parse({ groupId: null, userId: null, reason: "", evidence: [] })).toMatchObject({ groupId: null, userId: null });
   });
 });
 
@@ -275,7 +276,7 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const runner: Run = (async () => {
       const cur = await get(t.id);
       const { performAction } = await import("@/lib/tickets/service");
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
       return { output: { done: false, questions: Q1 }, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
     }) as Run;
     await run(t, "interview", { runRoleAgent: runner });
@@ -407,11 +408,11 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
 
   test("추천: 유효한 그룹 → ready 턴(대상·이유·근거) + awaiting_requester, recommender 판단", async () => {
     const t = await atRecommend();
-    await run(t, "recommend", deps({ target: { kind: "group", groupId: w.group.id }, reason: "화면 문제라 프론트 그룹이에요", evidence: [] }));
+    await run(t, "recommend", deps({ groupId: w.group.id, userId: null, reason: "화면 문제라 프론트 그룹이에요", evidence: [] }));
     expect((await get(t.id)).status).toBe("awaiting_requester");
     const turn = await lastTurn(t.id);
     expect(turn).toMatchObject({ kind: "ready", stage: "recommend" });
-    expect(turn.payload).toEqual({ target: { kind: "group", groupId: w.group.id }, reason: "화면 문제라 프론트 그룹이에요", evidence: [] });
+    expect(turn.payload).toEqual({ target: { groupId: w.group.id, userId: null }, reason: "화면 문제라 프론트 그룹이에요", evidence: [] });
     expect((await judgments(t.id))[0]).toMatchObject({ role: "recommender", stage: "recommend", status: "ok" });
   });
 
@@ -424,13 +425,13 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     expect((await get(t.id)).status).toBe("awaiting_requester");
     const turn = await lastTurn(t.id);
     expect(turn).toMatchObject({ kind: "ready", stage: "recommend" });
-    expect(turn.payload).toEqual({ target: null, reason: "", evidence: [] });
+    expect(turn.payload).toEqual({ target: NO_TARGET, reason: "", evidence: [] });
     expect((await judgments(t.id)).filter((j) => j.role === "recommender")).toEqual([]);
   });
 
   test("요청자가 사람을 정한 경우도 추천 모델을 부르지 않는다", async () => {
     const t = await atRecommend();
-    await db.update(tickets).set({ targetUserId: w.dev.id }).where(eq(tickets.id, t.id));
+    await db.update(tickets).set({ assigneeId: w.dev.id }).where(eq(tickets.id, t.id));
     const runner = vi.fn();
     await run(t, "recommend", { runRoleAgent: runner as never });
     expect(runner).not.toHaveBeenCalled();
@@ -439,10 +440,10 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
 
   test("추천 대상이 프로젝트에서 빠진 사람 → ready 턴의 추천은 null", async () => {
     const t = await atRecommend();
-    await run(t, "recommend", deps({ target: { kind: "user", userId: w.outsider.id }, reason: "이 분이 잘 알아요", evidence: [] }));
+    await run(t, "recommend", deps({ groupId: null, userId: w.outsider.id, reason: "이 분이 잘 알아요", evidence: [] }));
     const turn = await lastTurn(t.id);
     expect(turn.kind).toBe("ready");
-    expect(turn.payload).toEqual({ target: null, reason: "", evidence: [] });
+    expect(turn.payload).toEqual({ target: NO_TARGET, reason: "", evidence: [] });
     expect((await get(t.id)).status).toBe("awaiting_requester");
   });
 
@@ -450,8 +451,8 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const other = await makeProject(db, w.auth, "iv-other", w.lead.id, { isDemo: true });
     const [foreign] = await db.insert(groups).values({ projectId: other.project.id, name: "남의 그룹" }).returning();
     const t = await atRecommend();
-    await run(t, "recommend", deps({ target: { kind: "group", groupId: foreign.id }, reason: "r", evidence: [] }));
-    expect((await lastTurn(t.id)).payload).toMatchObject({ target: null });
+    await run(t, "recommend", deps({ groupId: foreign.id, userId: null, reason: "r", evidence: [] }));
+    expect((await lastTurn(t.id)).payload).toMatchObject({ target: NO_TARGET });
   });
 
   test("추천 근거 중 없는 티켓·커밋은 제거된다", async () => {
@@ -459,21 +460,21 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     await run(
       t,
       "recommend",
-      deps({ target: { kind: "user", userId: w.dev.id }, reason: "r", evidence: [{ ref: "ticket:00000000-0000-4000-8000-000000000000", note: "없음" }, { ref: "commit:deadbeef", note: "없음" }] }),
+      deps({ groupId: null, userId: w.dev.id, reason: "r", evidence: [{ ref: "ticket:00000000-0000-4000-8000-000000000000", note: "없음" }, { ref: "commit:deadbeef", note: "없음" }] }),
     );
-    expect((await lastTurn(t.id)).payload).toEqual({ target: { kind: "user", userId: w.dev.id }, reason: "r", evidence: [] });
+    expect((await lastTurn(t.id)).payload).toEqual({ target: { groupId: null, userId: w.dev.id }, reason: "r", evidence: [] });
   });
 
   test("이유 없는 추천은 제안하지 않는다(null)", async () => {
     const t = await atRecommend();
-    await run(t, "recommend", deps({ target: { kind: "user", userId: w.dev.id }, reason: "  ", evidence: [] }));
-    expect((await lastTurn(t.id)).payload).toMatchObject({ target: null });
+    await run(t, "recommend", deps({ groupId: null, userId: w.dev.id, reason: "  ", evidence: [] }));
+    expect((await lastTurn(t.id)).payload).toMatchObject({ target: NO_TARGET });
   });
 
   test("추천이 null이면 그대로 null", async () => {
     const t = await atRecommend();
-    await run(t, "recommend", deps({ target: null, reason: "", evidence: [] }));
-    expect((await lastTurn(t.id)).payload).toMatchObject({ target: null });
+    await run(t, "recommend", deps({ groupId: null, userId: null, reason: "", evidence: [] }));
+    expect((await lastTurn(t.id)).payload).toMatchObject({ target: NO_TARGET });
   });
 
   test.each([
@@ -485,7 +486,7 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     expect((await get(t.id)).status).toBe("awaiting_requester");
     const turn = await lastTurn(t.id);
     expect(turn.kind).toBe("ready");
-    expect(turn.payload).toEqual({ target: null, reason: "", evidence: [] });
+    expect(turn.payload).toEqual({ target: NO_TARGET, reason: "", evidence: [] });
     expect((await judgments(t.id))[0]).toMatchObject({ role: "recommender", status: "failed" });
   });
 
@@ -496,7 +497,7 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const t = await requestReview(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, bare.project.id, w.lead.id) });
     await db.delete(agentProfileVersions).where(and(eq(agentProfileVersions.projectId, bare.project.id), eq(agentProfileVersions.role, "recommender")));
     await db.update(tickets).set({ reviewStage: "recommend" }).where(eq(tickets.id, t.id));
-    await run(t, "recommend", deps({ target: null, reason: "", evidence: [] }));
+    await run(t, "recommend", deps({ groupId: null, userId: null, reason: "", evidence: [] }));
     expect((await get(t.id)).status).toBe("awaiting_requester");
     expect((await lastTurn(t.id)).kind).toBe("ready");
   });
@@ -506,8 +507,8 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const runner: Run = (async () => {
       const cur = await get(t.id);
       const { performAction } = await import("@/lib/tickets/service");
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
-      return { output: { target: null, reason: "", evidence: [] }, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
+      return { output: { target: NO_TARGET, reason: "", evidence: [] }, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
     }) as Run;
     await run(t, "recommend", { runRoleAgent: runner });
     expect((await get(t.id)).status).toBe("queued");
@@ -520,7 +521,7 @@ describe("검토 파이프라인 ③ 인터뷰, ④ 추천 (PGlite)", () => {
     const runner: Run = (async () => {
       const cur = await get(t.id);
       const { performAction } = await import("@/lib/tickets/service");
-      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: null }, actor: await ctxOf(w.req.id) });
+      await performAction(db, { ticketId: t.id, expectedVersion: cur.version, action: { type: "submit", target: NO_TARGET }, actor: await ctxOf(w.req.id) });
       throw new Error("late");
     }) as Run;
     await run(t, "recommend", { runRoleAgent: runner });

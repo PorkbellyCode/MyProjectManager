@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import {
   domainDocs,
@@ -182,17 +182,17 @@ async function lockedLeadCount(tx: Tx, organizationId: string): Promise<number> 
 }
 
 /**
- * 이 사람이 대상이거나 담당 중인 티켓을 리드 큐로 옮긴다(대상·담당 비움, 진행 중이던 건 queued).
+ * 이 사람이 담당자인 티켓에서 담당자를 비운다(담당 그룹은 유지, 배정됨·진행중·보류는 queued).
  * 종결·철회된 티켓은 건드리지 않는다. 티켓마다 이벤트 하나를 남긴다.
  */
 async function releaseTicketsOf(tx: Tx, projectId: string, userId: string, eventType: string, reason: string): Promise<void> {
   const rows = await tx
-    .select({ id: tickets.id, status: tickets.status, targetUserId: tickets.targetUserId, assigneeId: tickets.assigneeId })
+    .select({ id: tickets.id, status: tickets.status, assigneeId: tickets.assigneeId })
     .from(tickets)
     .where(
       and(
         eq(tickets.projectId, projectId),
-        or(eq(tickets.targetUserId, userId), eq(tickets.assigneeId, userId)),
+        eq(tickets.assigneeId, userId),
         notInArray(tickets.status, ["closed", "withdrawn_ai_resolved"] as TicketStatus[]),
       ),
     );
@@ -203,9 +203,8 @@ async function releaseTicketsOf(tx: Tx, projectId: string, userId: string, event
     await tx
       .update(tickets)
       .set({
-        targetUserId: null,
         assigneeId: null,
-        // 사람 대상이던 queued는 그대로 queued(리드 큐), 처리 중이던 건 처음 상태인 queued로.
+        // 처리 중이던 건 처음 상태인 queued로(담당 그룹이 있으면 그 그룹 큐, 없으면 미배정).
         status,
         version: sql`${tickets.version} + 1`,
         updatedAt: new Date(),
@@ -216,8 +215,8 @@ async function releaseTicketsOf(tx: Tx, projectId: string, userId: string, event
       actorId: null,
       actorKind: "system",
       type: eventType,
-      from: { status: t.status, targetUserId: t.targetUserId, assigneeId: t.assigneeId },
-      to: { status, targetUserId: null, assigneeId: null },
+      from: { status: t.status, assigneeId: t.assigneeId },
+      to: { status, assigneeId: null },
       reason,
     });
   }
@@ -239,7 +238,7 @@ export type ChangeRoleInput = { projectId: string; userId: string; role: MemberR
 
 /**
  * 역할을 바꾼다. 마지막 lead는 강등할 수 없다.
- * 요청자로 바꾸면 그룹에서 빼고, 대상·담당이던 티켓은 리드 큐로 옮긴다(요청자는 대상이 될 수 없다).
+ * 요청자로 바꾸면 그룹에서 빼고, 담당이던 티켓은 담당자를 비우고 큐로 옮긴다(요청자는 대상이 될 수 없다).
  */
 export async function changeMemberRole(db: Db, input: ChangeRoleInput): Promise<void> {
   if (!isMemberRole(input.role)) throw new ProjectRuleError("역할을 확인해 주세요.");
@@ -255,7 +254,7 @@ export async function changeMemberRole(db: Db, input: ChangeRoleInput): Promise<
     if (m.role === "lead" && leads <= 1) throw new ProjectRuleError("마지막 리드는 역할을 바꿀 수 없어요. 먼저 다른 리드를 지정해 주세요.");
     await tx.update(member).set({ role: input.role }).where(eq(member.id, m.id));
     if (input.role === "requester") {
-      await releaseTicketsOf(tx, input.projectId, input.userId, "member_role_changed", "요청자로 바뀌어 대상·담당에서 빠졌어요. 리드 큐로 옮겼어요.");
+      await releaseTicketsOf(tx, input.projectId, input.userId, "member_role_changed", "요청자로 바뀌어 담당에서 빠졌어요. 다시 큐로 옮겼어요.");
       await leaveProjectWork(tx, input.projectId, input.userId);
       // 요청자는 티켓 분류 권한을 가질 수 없다(나중에 승급해도 되살아나지 않게). 다른 권한은 그대로.
       const dropped = await tx
@@ -281,7 +280,7 @@ export async function changeMemberRole(db: Db, input: ChangeRoleInput): Promise<
   });
 }
 
-/** 멤버를 내보낸다. 마지막 lead는 내보낼 수 없다. 대상·담당 티켓은 리드 큐로(이벤트 `member_removed`), 구독·그룹 소속은 지운다. */
+/** 멤버를 내보낸다. 마지막 lead는 내보낼 수 없다. 담당 티켓은 담당자를 비우고 큐로(이벤트 `member_removed`), 구독·그룹 소속은 지운다. */
 export async function removeMember(db: Db, input: { projectId: string; userId: string }): Promise<void> {
   const organizationId = await orgIdOf(db, input.projectId);
   await db.transaction(async (tx) => {
@@ -292,7 +291,7 @@ export async function removeMember(db: Db, input: { projectId: string; userId: s
       .where(and(eq(member.organizationId, organizationId), eq(member.userId, input.userId)));
     if (!m) throw new ProjectRuleError("이 프로젝트의 멤버가 아니에요.");
     if (m.role === "lead" && leads <= 1) throw new ProjectRuleError("마지막 리드는 내보낼 수 없어요. 먼저 다른 리드를 지정해 주세요.");
-    await releaseTicketsOf(tx, input.projectId, input.userId, "member_removed", "프로젝트에서 빠져 대상·담당에서 제외됐어요. 리드 큐로 옮겼어요.");
+    await releaseTicketsOf(tx, input.projectId, input.userId, "member_removed", "프로젝트에서 빠져 담당에서 제외됐어요. 다시 큐로 옮겼어요.");
     await leaveProjectWork(tx, input.projectId, input.userId);
     await dropPermissions(tx, input.projectId, input.userId);
     await tx.delete(member).where(eq(member.id, m.id));

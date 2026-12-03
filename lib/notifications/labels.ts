@@ -11,6 +11,7 @@ export const NOTIFICATION_LABEL: Record<string, string> = {
   transfer: "티켓이 이관됐어요",
   accept: "담당자가 수락했어요",
   claim: "담당자가 가져갔어요",
+  claimed_from: "다른 사람이 티켓을 가져갔어요",
   hold: "보류됐어요",
   resume: "다시 진행해요",
   resolve: "처리가 끝났어요. 확인해 주세요",

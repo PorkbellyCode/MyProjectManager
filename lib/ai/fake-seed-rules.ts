@@ -96,9 +96,10 @@ export const SEED_RULES: FakeRule[] = [
     when: (_i, h) => inSeedProject(h),
     respond: async (_i, h) => {
       const g = (await h.groups()).find((x) => x.name === "AI 기능");
-      if (!g) return { target: null, reason: "", evidence: [] };
+      if (!g) return { groupId: null, userId: null, reason: "", evidence: [] };
       return {
-        target: { kind: "group", groupId: g.id },
+        groupId: g.id,
+        userId: null,
         reason: "요약 결과의 품질은 요약 프롬프트를 맡은 'AI 기능' 그룹의 범위예요.",
         evidence: [],
       };

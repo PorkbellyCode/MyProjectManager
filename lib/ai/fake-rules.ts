@@ -293,9 +293,10 @@ export const GENERIC_RULES: FakeRule[] = [
     task: "recommend",
     respond: async (_i, h) => {
       const [first] = await h.groups();
-      if (!first) return { target: null, reason: "", evidence: [] };
+      if (!first) return { groupId: null, userId: null, reason: "", evidence: [] };
       return {
-        target: { kind: "group", groupId: first.id },
+        groupId: first.id,
+        userId: null,
         reason: `'${first.name}' 그룹의 담당 범위와 가장 가까워 보여요.`,
         evidence: [],
       };

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { signUp } from "../helpers/world";
 import { createAuth } from "@/lib/auth";
+import type { Target } from "@/lib/tickets/targets";
 import type { Db } from "@/lib/db";
 import {
   agentProfileVersions,
@@ -183,13 +184,13 @@ describe("멤버와 초대", () => {
     await addMember(dev.id, "developer");
     const g = await upsertGroup(db, { projectId, name: "프론트", scopeDescription: "", repoTags: [] });
     await setGroupMembers(db, g.id, [dev.id, dev2.id]);
-    const t = await mkTicket("요청자로 바뀔 사람 대상", { kind: "user", userId: dev.id });
+    const t = await mkTicket("요청자로 바뀔 사람 대상", { groupId: null, userId: dev.id });
     await changeMemberRole(db, { projectId, userId: dev.id, role: "requester" });
     expect(await roleOf(dev.id)).toBe("requester");
     const gm = await db.select().from(groupMembers).where(eq(groupMembers.groupId, g.id));
     expect(gm.map((r) => r.userId)).toEqual([dev2.id]);
     const [row] = await db.select().from(tickets).where(eq(tickets.id, t.id));
-    expect([row.status, row.targetUserId, row.assigneeId]).toEqual(["queued", null, null]);
+    expect([row.status, row.assigneeId]).toEqual(["queued", null]);
   });
 
   test("멤버를 내보내면 대상·담당 티켓이 리드 큐로, 구독과 그룹 소속은 사라진다", async () => {
@@ -197,8 +198,8 @@ describe("멤버와 초대", () => {
     await addMember(who, "developer");
     const g = await upsertGroup(db, { projectId, name: "백엔드", scopeDescription: "", repoTags: [] });
     await setGroupMembers(db, g.id, [who]);
-    const targeted = await mkTicket("떠날 사람에게 지정", { kind: "user", userId: who });
-    const mine = await mkTicket("떠날 사람이 진행 중", { kind: "user", userId: who });
+    const targeted = await mkTicket("떠날 사람에게 지정", { groupId: null, userId: who });
+    const mine = await mkTicket("떠날 사람이 진행 중", { groupId: null, userId: who });
     const whoCtx = await getActorCtx(db, projectId, who);
     await performAction(db, { ticketId: mine.id, expectedVersion: await verOf(mine.id), actor: whoCtx, action: { type: "accept" } });
     const [inProgress] = await db.select().from(tickets).where(eq(tickets.id, mine.id));
@@ -210,7 +211,7 @@ describe("멤버와 초대", () => {
     expect(await roleOf(who)).toBeUndefined();
     for (const id of [targeted.id, mine.id]) {
       const [row] = await db.select().from(tickets).where(eq(tickets.id, id));
-      expect([row.status, row.targetUserId, row.assigneeId]).toEqual(["queued", null, null]);
+      expect([row.status, row.assigneeId]).toEqual(["queued", null]);
       const events = await db.select().from(ticketEvents).where(and(eq(ticketEvents.ticketId, id), eq(ticketEvents.type, "member_removed")));
       expect(events).toHaveLength(1);
     }
@@ -224,7 +225,7 @@ async function verOf(id: string) {
   return t.v;
 }
 
-async function mkTicket(title: string, target: { kind: "user"; userId: string }) {
+async function mkTicket(title: string, target: Target) {
   const d = await createDraft(db, { projectId, authorId: lead.id, title, body: "본문", category: "defect", urgency: "normal" });
   await performAction(db, {
     ticketId: d.id,

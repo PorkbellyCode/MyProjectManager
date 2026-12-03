@@ -8,7 +8,7 @@ import type { Db } from "@/lib/db";
 import { notifications, ticketEvents, tickets } from "@/lib/db/schema";
 import { ConflictError, createDraft, getActorCtx, performAction } from "@/lib/tickets/service";
 import { editTicket, TicketEditInputError } from "@/lib/tickets/edit";
-import { InvalidTargetError } from "@/lib/tickets/targets";
+import { InvalidTargetError, NO_TARGET } from "@/lib/tickets/targets";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
 import type { Target } from "@/lib/tickets/targets";
 
@@ -47,7 +47,7 @@ describe("editTicket (PGlite)", () => {
   afterAll(async () => close());
 
   /** 요청자가 쓴 티켓을 target으로 제출한 상태. */
-  async function submitted(target: Target = null, extra: { authorId?: string; body?: string } = {}) {
+  async function submitted(target: Target = NO_TARGET, extra: { authorId?: string; body?: string } = {}) {
     const authorId = extra.authorId ?? w.req.id;
     const d = await createDraft(db, {
       projectId: w.project.id,
@@ -94,16 +94,16 @@ describe("editTicket (PGlite)", () => {
   });
 
   test("작성자: assigned(사람 대상) 티켓도 고칠 수 있다", async () => {
-    const t = await submitted({ kind: "user", userId: w.dev1.id });
+    const t = await submitted({ groupId: null, userId: w.dev1.id });
     expect(t.status).toBe("assigned");
     const u = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { title: "바꾼 제목" } });
     expect(u.title).toBe("바꾼 제목");
     expect(u.status).toBe("assigned");
-    expect(u.targetUserId).toBe(w.dev1.id);
+    expect(u.assigneeId).toBe(w.dev1.id);
   });
 
   test("진행 중부터는 거부(작성자·리드 모두)", async () => {
-    const t = await submitted({ kind: "group", groupId: w.g1.id });
+    const t = await submitted({ groupId: w.g1.id, userId: null });
     const claimed = await performAction(db, {
       ticketId: t.id,
       expectedVersion: t.version,
@@ -142,7 +142,7 @@ describe("editTicket (PGlite)", () => {
     const [ev] = await evs(t.id, "ticket_edited");
     expect(ev.actorId).toBe(w.lead.id);
     await expect(
-      editTicket(db, { ticketId: t.id, actorId: w.lead.id, expectedVersion: u.version, patch: { target: { kind: "group", groupId: w.g1.id } } }),
+      editTicket(db, { ticketId: t.id, actorId: w.lead.id, expectedVersion: u.version, patch: { target: { groupId: w.g1.id, userId: null } } }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect((await get(t.id)).targetGroupId).toBeNull();
   });
@@ -157,13 +157,13 @@ describe("editTicket (PGlite)", () => {
   });
 
   test("아무것도 안 바뀌면 아무것도 쓰지 않는다(버전·edited_at·이벤트·알림)", async () => {
-    const t = await submitted({ kind: "user", userId: w.dev1.id });
+    const t = await submitted({ groupId: null, userId: w.dev1.id });
     const before = (await notes(t.id)).length;
     const u = await editTicket(db, {
       ticketId: t.id,
       actorId: w.req.id,
       expectedVersion: t.version,
-      patch: { title: t.title, body: t.body, category: t.category, urgency: t.urgency, target: { kind: "user", userId: w.dev1.id } },
+      patch: { title: t.title, body: t.body, category: t.category, urgency: t.urgency, target: { groupId: null, userId: w.dev1.id } },
     });
     expect(u.version).toBe(t.version);
     expect(u.editedAt).toBeNull();
@@ -204,25 +204,25 @@ describe("editTicket (PGlite)", () => {
   });
 
   test("대상 변경: 리드 큐 → 그룹은 queued 재배치, 그룹원에게 알림 한 번(행위자 제외)", async () => {
-    const t = await submitted(null);
-    const u = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { kind: "group", groupId: w.g2.id } } });
-    expect(u).toMatchObject({ status: "queued", targetGroupId: w.g2.id, targetUserId: null });
+    const t = await submitted(NO_TARGET);
+    const u = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { groupId: w.g2.id, userId: null } } });
+    expect(u).toMatchObject({ status: "queued", targetGroupId: w.g2.id, assigneeId: null });
     expect(u.editedAt).toBeInstanceOf(Date);
     const [ev] = await evs(t.id, "ticket_edited");
-    expect(ev.from).toEqual({ targetUserId: null, targetGroupId: null });
-    expect(ev.to).toEqual({ targetUserId: null, targetGroupId: w.g2.id });
+    expect(ev.from).toEqual({ targetGroupId: null, assigneeId: null });
+    expect(ev.to).toEqual({ targetGroupId: w.g2.id, assigneeId: null });
     const ns = await notes(t.id);
     expect(ns.map((n) => n.userId)).toEqual([w.dev3.id]);
     expect(ns[0].kind).toBe("assignTarget");
   });
 
   test("대상 변경: 그룹 → 사람은 assigned, 그 사람에게만 알림 / 사람 → 리드 큐는 리드들에게", async () => {
-    const t = await submitted({ kind: "group", groupId: w.g1.id });
-    const a = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { kind: "user", userId: w.dev2.id } } });
-    expect(a).toMatchObject({ status: "assigned", targetUserId: w.dev2.id, targetGroupId: null, assigneeId: null });
+    const t = await submitted({ groupId: w.g1.id, userId: null });
+    const a = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { groupId: null, userId: w.dev2.id } } });
+    expect(a).toMatchObject({ status: "assigned", targetGroupId: null, assigneeId: w.dev2.id });
     expect((await notes(t.id)).map((n) => n.userId)).toEqual([w.dev2.id]);
-    const b = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: a.version, patch: { target: null } });
-    expect(b).toMatchObject({ status: "queued", targetUserId: null, targetGroupId: null });
+    const b = await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: a.version, patch: { target: NO_TARGET } });
+    expect(b).toMatchObject({ status: "queued", assigneeId: null, targetGroupId: null });
     const ids = (await notes(t.id)).map((n) => n.userId).sort();
     expect(ids).toEqual([w.dev2.id, w.lead.id, w.lead2.id].sort());
   });
@@ -230,25 +230,25 @@ describe("editTicket (PGlite)", () => {
   test("대상이 프로젝트에 없으면 거부", async () => {
     const t = await submitted();
     await expect(
-      editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { kind: "user", userId: w.req2.id } } }),
+      editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { target: { groupId: null, userId: w.req2.id } } }),
     ).rejects.toBeInstanceOf(InvalidTargetError);
   });
 
   test("알림 받는 사람: 사람 대상이면 그 사람, 그룹이면 그룹원, 리드 큐면 리드들(행위자 제외)", async () => {
-    const person = await submitted({ kind: "user", userId: w.dev1.id });
+    const person = await submitted({ groupId: null, userId: w.dev1.id });
     await editTicket(db, { ticketId: person.id, actorId: w.req.id, expectedVersion: person.version, patch: { body: "본문을 고쳤어요" } });
     expect((await notes(person.id)).map((n) => [n.userId, n.kind])).toEqual([[w.dev1.id, "ticket_edited"]]);
 
-    const group = await submitted({ kind: "group", groupId: w.g1.id });
+    const group = await submitted({ groupId: w.g1.id, userId: null });
     await editTicket(db, { ticketId: group.id, actorId: w.req.id, expectedVersion: group.version, patch: { title: "그룹 건 수정" } });
     expect((await notes(group.id)).map((n) => n.userId).sort()).toEqual([w.dev1.id, w.dev2.id].sort());
 
-    const queue = await submitted(null);
+    const queue = await submitted(NO_TARGET);
     await editTicket(db, { ticketId: queue.id, actorId: w.req.id, expectedVersion: queue.version, patch: { title: "리드 큐 건 수정" } });
     expect((await notes(queue.id)).map((n) => n.userId).sort()).toEqual([w.lead.id, w.lead2.id].sort());
 
     // 리드가 직접 고치면 본인은 빠진다
-    const q2 = await submitted(null);
+    const q2 = await submitted(NO_TARGET);
     await editTicket(db, { ticketId: q2.id, actorId: w.lead.id, expectedVersion: q2.version, patch: { category: "inquiry" } });
     expect((await notes(q2.id)).map((n) => n.userId)).toEqual([w.lead2.id]);
   });

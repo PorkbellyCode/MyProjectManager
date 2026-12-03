@@ -37,9 +37,9 @@ const leads = async (tx: Db, projectId: string) =>
 const groupUsers = async (tx: Db, groupId: string) =>
   (await tx.select({ id: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, groupId))).map((r) => r.id);
 
-/** 새 배치(대상)의 받는 사람: 사람 → 그 사람, 그룹 큐 → 그룹원 전원, 리드 큐 → lead 전원. */
+/** 새 배치의 받는 사람: 담당자 → 그 사람, 그룹 큐 → 그룹원 전원, 미배정 → lead 전원. */
 async function placementRecipients(tx: Db, t: Ticket): Promise<string[]> {
-  if (t.targetUserId) return [t.targetUserId];
+  if (t.assigneeId) return [t.assigneeId];
   if (t.targetGroupId) return groupUsers(tx, t.targetGroupId);
   return leads(tx, t.projectId);
 }
@@ -57,7 +57,7 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "submit":
     case "assignTarget":
     case "transfer":
-    case "ticket_edited": // 수정 후의 대상(사람 → 그 사람, 그룹 → 그룹원, 리드 큐 → 리드들)
+    case "ticket_edited": // 수정 후의 담당(담당자 → 그 사람, 그룹 → 그룹원, 미배정 → 리드들)
       return placementRecipients(tx, t);
     case "urgency_changed":
       // 맡은 사람이 있으면 그 사람, 아직이면 지금 배치(사람·그룹원·리드). 요청자 본인이 바꾼 경우는 행위자라 빠진다.
@@ -69,10 +69,9 @@ async function recipientsFor(tx: Db, event: NotifiableEvent, t: Ticket): Promise
     case "close":
       return [t.authorId, ...nz(t.assigneeId), ...(await subscribers(tx, t.id))];
     case "commented":
-      // R1: 담당자 = assigneeId, 또는 assigned 상태의 targetUserId
-      return [t.authorId, ...nz(t.assigneeId ?? (t.status === "assigned" ? t.targetUserId : null)), ...(await subscribers(tx, t.id))];
+      return [t.authorId, ...nz(t.assigneeId), ...(await subscribers(tx, t.id))];
     case "summary_edited": // 더는 새로 만들지 않는다(과거 이벤트 호환).
-      return nz(t.targetUserId ?? t.assigneeId);
+      return nz(t.assigneeId);
     case "wont_do_proposed":
       return leads(tx, t.projectId);
     default:
@@ -98,10 +97,13 @@ const kindFor = (event: NotifiableEvent, t: Ticket) =>
  * `tx`는 이벤트를 쓴 같은 트랜잭션이어야 한다. 만든 알림의 받는 사람 id들을 돌려준다.
  */
 export async function emitNotifications(tx: Db, event: NotifiableEvent, ticket: Ticket): Promise<string[]> {
-  const ids = [...new Set(await recipientsFor(tx, event, ticket))].filter((id) => id !== event.actorId);
+  return notifyUsers(tx, await recipientsFor(tx, event, ticket), event, ticket, kindFor(event, ticket));
+}
+
+/** 정해진 사람들에게 알림을 만든다. 행위자 본인은 빼고 사용자별로 한 번만. */
+export async function notifyUsers(tx: Db, userIds: string[], event: NotifiableEvent, ticket: Ticket, kind: string): Promise<string[]> {
+  const ids = [...new Set(userIds)].filter((id) => id !== event.actorId);
   if (ids.length === 0) return [];
-  await tx.insert(notifications).values(
-    ids.map((userId) => ({ userId, ticketId: ticket.id, eventId: event.id, kind: kindFor(event, ticket) })),
-  );
+  await tx.insert(notifications).values(ids.map((userId) => ({ userId, ticketId: ticket.id, eventId: event.id, kind })));
   return ids;
 }
