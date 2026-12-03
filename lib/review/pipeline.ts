@@ -37,7 +37,7 @@ import {
 } from "@/lib/review/records";
 import { ConflictError, performAction, subscribe, TicketNotFoundError, type Ticket } from "@/lib/tickets/service";
 import { TransitionError, type ActorCtx } from "@/lib/tickets/state-machine";
-import { NO_TARGET, targetOf, type Target } from "@/lib/tickets/targets";
+import { NO_TARGET, reconcileTarget, targetOf, type Target } from "@/lib/tickets/targets";
 import { toTarget } from "@/lib/tickets/target-label";
 import { URGENCY_LABEL } from "@/lib/tickets/labels";
 
@@ -572,7 +572,7 @@ export async function answerResolution(
     } else {
       const [cur] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
       if (!cur) throw new TicketNotFoundError();
-      const target: Target = targetOf(cur);
+      const target: Target = await reconcileTarget(tx, targetOf(cur));
       const t = await performAction(tx, { ticketId: input.ticketId, expectedVersion: input.expectedVersion, action: { type: "submit", target }, actor: input.actor });
       await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
     }
@@ -646,7 +646,8 @@ export async function submitTicket(db: Db, input: AnswerBase & { target: Target 
     if (!before) throw new TicketNotFoundError();
     // 저장된 aiAvailable이 아니라 지금의 준비 상태로 정한다(requestReview와 같은 기준).
     aiReady = (await getAiReadiness(tx, before.projectId)).ticketReview.ok;
-    const t = await performAction(tx, { ticketId: input.ticketId, expectedVersion: input.expectedVersion, action: { type: "submit", target }, actor: input.actor });
+    const placed = await reconcileTarget(tx, target);
+    const t = await performAction(tx, { ticketId: input.ticketId, expectedVersion: input.expectedVersion, action: { type: "submit", target: placed }, actor: input.actor });
 
     const [rec] = await tx
       .select()

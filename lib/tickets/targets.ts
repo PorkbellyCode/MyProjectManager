@@ -53,3 +53,17 @@ export async function validateTarget(db: Db, projectId: string, target: Target):
   }
   return { groupId: target.groupId ?? null, userId: target.userId ?? null };
 }
+
+/**
+ * 제출 전에 저장해 둔 대상이 그사이 어긋났으면(담당자가 그 그룹에서 빠짐) 그룹만 비우고 담당자는 둔다.
+ * 요청자가 고칠 방법이 없는 "그대로 제출" 경로가 막히지 않게 하려는 것. 다른 검증은 validateTarget이 그대로 한다.
+ */
+export async function reconcileTarget(db: Db, target: Target): Promise<Target> {
+  if (!target.groupId || !target.userId || !UUID_RE.test(target.groupId)) return target;
+  const [gm] = await db
+    .select({ id: groupMembers.userId })
+    .from(groupMembers)
+    .where(and(eq(groupMembers.groupId, target.groupId), eq(groupMembers.userId, target.userId)))
+    .limit(1);
+  return gm ? target : { groupId: null, userId: target.userId };
+}
