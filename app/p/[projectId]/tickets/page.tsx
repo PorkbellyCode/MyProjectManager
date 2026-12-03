@@ -31,8 +31,8 @@ async function Tickets({
   const { projectId } = await params;
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  const { view, urgency, status } = await loadListParams(searchParams);
-  const data = await listTickets(db, { projectId, userId: user.id, view, urgency, status }).catch((e) => {
+  const { view, urgency, status, group, assignee, requester } = await loadListParams(searchParams);
+  const data = await listTickets(db, { projectId, userId: user.id, view, urgency, status, group, assignee, requester }).catch((e) => {
     if (e instanceof ForbiddenError) notFound();
     throw e;
   });
@@ -50,7 +50,8 @@ async function Tickets({
     >
       <TicketTable
         projectId={projectId}
-        provider={data.provider}
+        directory={data.directory}
+        hasMyGroups={data.myGroupIds.length > 0}
         view={data.view}
         views={data.views}
         counts={data.counts}

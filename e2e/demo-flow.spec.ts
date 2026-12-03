@@ -88,7 +88,7 @@ test("① 요청자 → AI 검토(질문 2라운드, 추천 AI 기능) → 제�
 
   // ai(박에이아이): 그룹 큐에서 가져가기 → AI 검토 결과의 긴급도 참고 → 댓글
   const ai = await as(browser, "ai");
-  await ai.page.goto(`/p/${await sampleProjectId()}/tickets?view=group`);
+  await ai.page.goto(`/p/${await sampleProjectId()}/tickets?view=all&group=mine`);
   await ai.page.getByRole("table", { name: "티켓 목록" }).getByRole("link", { name: "요약 결과가 이상해요" }).click();
   await expect(ticketStatus(ai.page)).toHaveText("큐 대기");
   await panel(ai.page).getByRole("button", { name: "가져가기" }).click();
@@ -145,7 +145,7 @@ test("② 요청자 '이어가기' → 해소 카드(이미 해결됨, 종결 �
   await req.ctx.close();
 });
 
-test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도메인 규칙 근거) → 그대로 제출 → 리드 큐 → 상세 타임라인", async ({ browser }) => {
+test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도메인 규칙 근거) → 그대로 제출 → 미배정 → 상세 타임라인", async ({ browser }) => {
   const qa = await as(browser, "qa");
   const id = await writeTicket(qa.page, { title: "요약 버전이 v1, v3으로 비어 있어요", body: "요약 이력을 보니 v2가 없고 v1, v3만 있어요. 오류인가요?" });
 
@@ -160,10 +160,10 @@ test("③ 큐에이 '버전 비어 있음' → 해소 카드(정상 동작, 도�
   await expect(ticketStatus(qa.page)).toHaveText("큐 대기");
   await expect(qa.page.getByRole("complementary", { name: "티켓 정보" }).getByText("없음", { exact: true })).toHaveCount(2);
 
-  // 리드: 리드 큐에 있고, 첫 티켓의 타임라인에 검토 턴·판단·배정·댓글·종결이 모두 있다
+  // 리드: 미배정 필터에 있고, 첫 티켓의 타임라인에 검토 턴·판단·배정·댓글·종결이 모두 있다
   const lead = await as(browser, "lead");
   const projectId = await sampleProjectId();
-  await lead.page.goto(`/p/${projectId}/tickets?view=lead`);
+  await lead.page.goto(`/p/${projectId}/tickets?view=all&group=none`);
   await expect(lead.page.getByRole("table", { name: "티켓 목록" }).getByRole("link", { name: "요약 버전이 v1, v3으로 비어 있어요" })).toBeVisible();
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
 

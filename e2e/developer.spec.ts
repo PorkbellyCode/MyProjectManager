@@ -56,7 +56,7 @@ test("① 그룹 큐 가져가기 → 보류 → 재개 → 처리 완료(PR) �
   const fe = await as(browser, "fe");
   const req = await as(browser, "req");
 
-  await fe.page.goto(list("group"));
+  await fe.page.goto(list("all&group=mine"));
   await table(fe.page).getByRole("link", { name: t.title }).click();
   await expect(ticketStatus(fe.page)).toHaveText("큐 대기");
   await panel(fe.page).getByRole("button", { name: "가져가기" }).click();
@@ -82,9 +82,10 @@ test("① 그룹 큐 가져가기 → 보류 → 재개 → 처리 완료(PR) �
   await resolve.getByRole("button", { name: "처리 완료하기" }).click();
   await expect(ticketStatus(fe.page)).toHaveText("처리 완료");
 
-  // 요청자: 확인 대기 뷰에 있고, 아직이에요(사유)
-  await req.page.goto(list("confirm"));
-  await expect(req.page.getByRole("tab", { name: /확인 대기/ })).toHaveAttribute("aria-selected", "true");
+  // 요청자: 내 티켓에서 "확인 필요" 배지, 아직이에요(사유)
+  await req.page.goto(list("mine"));
+  await expect(req.page.getByRole("tab", { name: /내 티켓/ })).toHaveAttribute("aria-selected", "true");
+  await expect(table(req.page).getByRole("row").filter({ hasText: t.title }).getByText("확인 필요")).toBeVisible();
   await table(req.page).getByRole("link", { name: t.title }).click();
   const confirm = req.page.getByRole("region", { name: "처리 확인" });
   await expect(confirm.getByRole("link", { name: /PR #12/ })).toBeVisible();
@@ -167,7 +168,7 @@ test("③ 이관(서버 그룹, 사유) → be 알림, 백엔드 그룹 큐에 �
 
   await openNotification(be.page, t.title, "이관");
   await expect(be.page.getByRole("heading", { name: t.title })).toBeVisible();
-  await be.page.goto(list("group"));
+  await be.page.goto(list("all&group=mine"));
   await expect(table(be.page).getByRole("link", { name: t.title })).toBeVisible();
 
   await fe.ctx.close();
@@ -212,7 +213,7 @@ test("④ 개발자 종결 다이얼로그에 '안 하기로 함' 없음 → 제
   await lead.ctx.close();
 });
 
-test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 → 그 사람의 내 티켓에 배정됨", async ({ browser }) => {
+test("⑤ 미배정 티켓(AI 추천 참고)을 lead가 사람에게 지정 → 그 사람의 내 티켓에 배정됨", async ({ browser }) => {
   const seed = readSeed();
   const t = await seedTicket({
     title: "알림 메일이 2통씩 와요",
@@ -223,9 +224,9 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
   const lead = await as(browser, "lead");
   const dev = await as(browser, "dev");
 
-  await lead.page.goto(list("lead"));
+  await lead.page.goto(list("all&group=none"));
   const row = table(lead.page).getByRole("row").filter({ hasText: t.title });
-  await expect(row.getByText(`추천 ${seed.groups.backend.name}`).filter({ visible: true })).toBeVisible();
+  await expect(row.getByText("미배정").first()).toBeVisible();
   await shot(lead.page, "task-15-lead-queue.png");
   await row.getByRole("link", { name: t.title }).click();
 
@@ -253,11 +254,11 @@ test("⑤ 리드 큐 티켓(AI 추천 참고)을 lead가 사람에게 지정 →
   await dev.ctx.close();
 });
 
-test("⑥ ?view=group은 새로고침 뒤에도 유지되고, Ctrl+K → #1 → 1번 상세", async ({ page }) => {
+test("⑥ 전체 탭 + 내 그룹 필터는 새로고침 뒤에도 유지되고, Ctrl+K → #1 → 1번 상세", async ({ page }) => {
   const seed = readSeed();
   await seedTicket({ title: "긴급: 저장이 안 돼요", target: { groupId: seed.groups.frontend.id, userId: null }, urgency: "urgent" });
   await login(page, "fe");
-  await page.goto(list("group"));
+  await page.goto(list("all&group=mine"));
   await page.getByRole("group", { name: "긴급도" }).getByRole("button", { name: "긴급" }).click();
   await expect(page).toHaveURL(/urgency=urgent/);
   await page.getByRole("group", { name: "긴급도" }).getByRole("button", { name: "높음" }).click();
@@ -265,7 +266,8 @@ test("⑥ ?view=group은 새로고침 뒤에도 유지되고, Ctrl+K → #1 → 
   await expect(table(page).getByRole("link", { name: "긴급: 저장이 안 돼요" })).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole("tab", { name: /내 그룹 큐/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /전체/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "그룹: 내 그룹" })).toBeVisible();
   await expect(page.getByRole("group", { name: "긴급도" }).getByRole("button", { name: "긴급" })).toHaveAttribute("aria-pressed", "true");
   await expect(table(page).getByRole("link", { name: "긴급: 저장이 안 돼요" })).toBeVisible();
   await shot(page, "task-15-list.png");
