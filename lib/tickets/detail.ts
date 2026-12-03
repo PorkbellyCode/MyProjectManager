@@ -324,7 +324,8 @@ export async function getTicketDetail(
     canSetUrgency:
       (isAuthor || canTriage({ role: m.role, permissions: actor.permissions })) &&
       t.status !== "closed" &&
-      t.status !== "withdrawn_ai_resolved",
+      t.status !== "withdrawn_ai_resolved" &&
+      t.status !== "expired",
     duplicateCandidate: duplicateCandidateId && duplicateCandidateId !== t.id ? (refs[duplicateCandidateId] ?? null) : null,
     aiRecommendation: findRecommendation(timeline, dir),
   };

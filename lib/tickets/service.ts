@@ -190,6 +190,7 @@ function reasonOf(action: TicketAction): string | null {
     case "reopen":
       return action.reason.trim();
     case "reopenClosed":
+    case "expire":
       return action.reason?.trim() || null;
     case "close":
       return action.note?.trim() || action.reason;
@@ -234,7 +235,7 @@ export async function setUrgency(db: Db, input: { ticketId: string; to: Urgency;
       const permissions = await getPermissions(tx, cur.projectId, input.actorId);
       if (!canTriage({ role: m.role, permissions })) throw new ForbiddenError();
     }
-    if (cur.status === "closed" || cur.status === "withdrawn_ai_resolved") {
+    if (cur.status === "closed" || cur.status === "withdrawn_ai_resolved" || cur.status === "expired") {
       throw new ForbiddenError("끝난 티켓의 긴급도는 바꿀 수 없어요.");
     }
     if (cur.urgency === input.to) return cur;

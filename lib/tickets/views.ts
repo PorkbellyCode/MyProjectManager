@@ -18,7 +18,7 @@ export const VIEW_LABEL: Record<TicketView, string> = {
 export const VIEW_HINT: Record<TicketView, string> = {
   mine: "나에게 배정된 티켓과 내가 보낸 요청",
   all: "이 프로젝트에 제출된 모든 티켓",
-  ai: "제출 전에 AI가 다룬 티켓(검토 중·답변 대기·AI로 해결)",
+  ai: "제출 전에 AI가 다룬 티켓(검토 중·답변 대기·AI로 해결·응답 없음)",
 };
 
 /** 탭(순서 = 화면 순서). 역할과 상관없이 같다. */
@@ -35,7 +35,7 @@ export const BADGE_LABEL: Record<TicketBadge, string> = { todo: "할 일", confi
 /** 목록 필터에 쓰는 상태(작성·검토 단계는 뺀다). */
 export const FILTER_STATUSES = ["queued", "assigned", "in_progress", "on_hold", "resolved", "closed"] as const satisfies readonly TicketStatus[];
 /** AI 검토 탭의 상태. */
-export const AI_STATUSES = ["ai_reviewing", "awaiting_requester", "withdrawn_ai_resolved"] as const satisfies readonly TicketStatus[];
+export const AI_STATUSES = ["ai_reviewing", "awaiting_requester", "withdrawn_ai_resolved", "expired"] as const satisfies readonly TicketStatus[];
 export const FILTER_URGENCIES = ["low", "normal", "high", "urgent"] as const satisfies readonly Urgency[];
 
 /** 이 탭에서 고를 수 있는 상태 칩. */

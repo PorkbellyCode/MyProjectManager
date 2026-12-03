@@ -49,7 +49,7 @@ function refValid(ref: string, ctx: EvidenceCtx, selfId?: string): boolean {
     case "ticket": {
       const t = ctx.ticketIds.get(value);
       // 제출된 티켓만 근거가 된다. 검토 중인 티켓 자신은 근거가 될 수 없다.
-      return !!t && value !== selfId && t.status !== "draft" && t.status !== "withdrawn_ai_resolved";
+      return !!t && value !== selfId && t.status !== "draft" && t.status !== "withdrawn_ai_resolved" && t.status !== "expired";
     }
     case "commit":
       return commitExists(value, ctx);
@@ -77,7 +77,7 @@ export function normalizeDedup(
   for (const c of r.candidates) {
     const t = ctx.ticketIds.get(c.ticketId);
     if (!t || c.ticketId === selfId || seen.has(c.ticketId)) continue;
-    if (t.status === "draft" || t.status === "withdrawn_ai_resolved") continue;
+    if (t.status === "draft" || t.status === "withdrawn_ai_resolved" || t.status === "expired") continue;
     seen.add(c.ticketId);
     candidates.push(c);
     if (candidates.length === 3) break;

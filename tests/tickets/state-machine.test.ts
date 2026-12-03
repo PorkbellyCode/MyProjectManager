@@ -306,3 +306,15 @@ describe("담당 그룹 + 담당자", () => {
   test("availableActions: 같은 그룹원 + 배정됨 → 가져가기", () =>
     expect(availableActions(assignedTo("d1", "g1"), dev("d2", ["g1"])).sort()).toEqual(["claim"]));
 });
+
+describe("답변 대기 자동 종료(expire)", () => {
+  test("system만 awaiting_requester → expired", () => {
+    expect(applyAction(awaiting(), { type: "expire" }, system())).toEqual({ status: "expired" });
+    expect(() => applyAction(awaiting(), { type: "expire" }, author())).toThrow(/forbidden/);
+    expect(() => applyAction(aiReviewing(), { type: "expire" }, system())).toThrow(/invalid_transition/);
+  });
+  test("expired에서는 아무것도 못 한다", () => {
+    expect(availableActions(t({ status: "expired" }), author())).toEqual([]);
+    expect(availableActions(t({ status: "expired" }), lead())).toEqual([]);
+  });
+});

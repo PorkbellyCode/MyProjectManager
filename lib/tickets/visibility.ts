@@ -8,7 +8,7 @@ import type { TicketStatus } from "@/lib/db/schema/tickets";
  * - 중복 원본이 될 수 없다.
  * 이 모듈은 상태 목록과 술어만 둔다(DB 호출 없음).
  */
-export const NOT_SUBMITTED_STATUSES = ["draft", "ai_reviewing", "awaiting_requester", "withdrawn_ai_resolved"] as const satisfies readonly TicketStatus[];
+export const NOT_SUBMITTED_STATUSES = ["draft", "ai_reviewing", "awaiting_requester", "withdrawn_ai_resolved", "expired"] as const satisfies readonly TicketStatus[];
 
 const NOT_SUBMITTED = new Set<string>(NOT_SUBMITTED_STATUSES);
 
