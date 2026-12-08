@@ -48,6 +48,7 @@ pnpm dev
 | `CRON_SECRET` | `/api/cron/jobs` 호출 인증(`Authorization: Bearer`) |
 | `BLOB_READ_WRITE_TOKEN` 또는 `BLOB_STORE_ID` | 이미지 업로드(비공개 Blob). Vercel에서는 OIDC(`BLOB_STORE_ID`) |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASEURL` | 선택. 없으면 추적만 꺼져요 |
+| `SEARCH_SERVICE_URL`, `SEARCH_SERVICE_TOKEN` | 선택. 검색 서비스(`services/search`) 주소와 토큰. 없으면 비슷한 티켓 찾기가 형태소·임베딩 없이 DB 검색만 해요 |
 | `MPM_FAKE_AI=1` | 실제 모델 대신 결정적인 가짜 응답과 고정 레포 정보를 써요(네트워크·키 불필요) |
 | `MPM_FAKE_BLOB=1` | 업로드를 메모리 저장소로 대체해요 |
 

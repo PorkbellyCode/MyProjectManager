@@ -1,0 +1,100 @@
+import { env } from "@/lib/env";
+
+/**
+ * 검색 서비스(services/search) 클라이언트.
+ * 실패(설정 없음·타임아웃·HTTP 오류·네트워크 오류·이상한 응답)는 모두 `null`로 돌려준다. throw하지 않는다.
+ * 부르는 쪽은 `null`이면 형태소·임베딩 없이 DB만으로 검색한다.
+ */
+export type SearchClient = {
+  analyze(texts: string[]): Promise<string[][] | null>;
+  embed(texts: string[], kind: "query" | "passage"): Promise<{ model: string; vectors: number[][] } | null>;
+};
+
+export type SearchClientOptions = {
+  url?: string;
+  token?: string;
+  /** 기본 2초(검색용). 색인 작업은 더 길게 잡는다. */
+  timeoutMs?: number;
+  fetch?: typeof fetch;
+};
+
+/** 서비스가 받는 텍스트 한 개의 최대 길이. 넘으면 422라 미리 자른다. */
+export const MAX_TEXT_CHARS = 8_000;
+const DEFAULT_TIMEOUT_MS = 2_000;
+
+const isStringMatrix = (v: unknown): v is string[][] =>
+  Array.isArray(v) && v.every((row) => Array.isArray(row) && row.every((x) => typeof x === "string"));
+const isNumberMatrix = (v: unknown): v is number[][] =>
+  Array.isArray(v) && v.every((row) => Array.isArray(row) && row.every((x) => typeof x === "number" && Number.isFinite(x)));
+
+/**
+ * 옵션에 키가 있으면(값이 undefined여도) 그 값을, 없으면 환경 변수를 쓴다.
+ * URL·토큰 중 하나라도 없으면 요청 없이 항상 `null`을 돌려주는 클라이언트가 된다.
+ */
+export function createSearchClient(opts: SearchClientOptions = {}): SearchClient {
+  const url = "url" in opts ? opts.url : env.SEARCH_SERVICE_URL;
+  const token = "token" in opts ? opts.token : env.SEARCH_SERVICE_TOKEN;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const doFetch = opts.fetch ?? globalThis.fetch;
+
+  if (!url || !token) {
+    return { analyze: async () => null, embed: async () => null };
+  }
+  const base = url.replace(/\/+$/, "");
+
+  async function post(path: string, body: unknown): Promise<unknown> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await doFetch(`${base}${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        console.warn(`[search] ${path} 실패: HTTP ${res.status}`);
+        return null;
+      }
+      return await res.json();
+    } catch (err) {
+      const reason = ctrl.signal.aborted ? `${timeoutMs}ms 타임아웃` : err instanceof Error ? err.message : String(err);
+      console.warn(`[search] ${path} 실패: ${reason}`);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const clip = (texts: string[]) => texts.map((t) => t.slice(0, MAX_TEXT_CHARS));
+
+  return {
+    async analyze(texts) {
+      const data = await post("/analyze", { texts: clip(texts) });
+      if (data === null) return null;
+      const tokens = (data as { tokens?: unknown }).tokens;
+      if (!isStringMatrix(tokens) || tokens.length !== texts.length) {
+        console.warn("[search] /analyze 실패: 응답 모양이 달라요");
+        return null;
+      }
+      return tokens;
+    },
+    async embed(texts, kind) {
+      const data = await post("/embed", { texts: clip(texts), kind });
+      if (data === null) return null;
+      const { model, vectors } = data as { model?: unknown; vectors?: unknown };
+      if (typeof model !== "string" || !isNumberMatrix(vectors) || vectors.length !== texts.length) {
+        console.warn("[search] /embed 실패: 응답 모양이 달라요");
+        return null;
+      }
+      return { model, vectors };
+    },
+  };
+}
+
+let cachedDefault: SearchClient | undefined;
+/** 환경 변수로 만든 기본 클라이언트(검색용 2초 타임아웃). 처음 쓸 때 만든다. */
+export const defaultSearchClient: SearchClient = {
+  analyze: (texts) => (cachedDefault ??= createSearchClient()).analyze(texts),
+  embed: (texts, kind) => (cachedDefault ??= createSearchClient()).embed(texts, kind),
+};

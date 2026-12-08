@@ -14,7 +14,7 @@ export function buildTools(ctx: ToolContext): Record<ToolName, Tool> {
   return {
     searchTickets: tool({
       description:
-        "이 프로젝트의 제출된 티켓을 키워드로 검색한다. 초안과 철회된 티켓은 나오지 않는다. 결과의 id를 `ticket:<id>` 근거로 쓸 수 있다.",
+        "이 프로젝트의 제출된 티켓에서 비슷한 티켓을 찾는다(형태소 키워드·글자 유사도·의미 임베딩을 합친 검색). 초안과 철회된 티켓은 나오지 않는다. 결과의 id를 `ticket:<id>` 근거로 쓸 수 있다.",
       inputSchema: z.object({
         query: z.string().describe("검색어"),
         limit: z.number().int().min(1).max(10).optional(),
