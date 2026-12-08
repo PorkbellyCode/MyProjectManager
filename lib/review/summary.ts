@@ -14,6 +14,7 @@ import {
   UNKNOWN_TEXT,
 } from "@/lib/agents/summarize";
 import { insertJudgment, invoke, ticketPrompt, type JudgmentBase, type ReviewDeps } from "@/lib/review/pipeline";
+import { enqueueIndex } from "@/lib/search/index-ticket";
 import { getRequiredFields, loadAnswered, renderAnswered } from "@/lib/review/records";
 
 /**
@@ -86,5 +87,7 @@ export async function summarizeTicket(
         // 그 사이 요청자가 고쳤다면 덮어쓰지 않는다(다시 검토를 요청한 경우는 제외).
         ...(opts.force ? {} : { setWhere: sql`${ticketSummaries.editedAt} is null` }),
       });
+    // 정리본이 검색 글에 들어가므로 색인을 다시 만든다(위에서 제출된 티켓만 여기까지 온다).
+    await enqueueIndex(tx, ticketId);
   });
 }

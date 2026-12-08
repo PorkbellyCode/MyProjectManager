@@ -1,0 +1,26 @@
+# Fly.io 설정 — 앱 이름 mpm-search, 도쿄 리전
+app = "mpm-search"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # 요청이 없으면 꺼서 사용량을 줄인다. 시연 날은 min_machines_running을 1로 바꾼다.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+# 최대 RSS 약 870MB(eval/RESULTS.md)라 512MB로는 모자란다
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

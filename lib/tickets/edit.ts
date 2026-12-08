@@ -5,6 +5,8 @@ import { ticketEvents, tickets } from "@/lib/db/schema";
 import type { Category, Urgency } from "@/lib/db/schema";
 import { emitNotifications } from "@/lib/notifications/emit";
 import { ConflictError, TicketNotFoundError, type Ticket } from "./service";
+import { enqueueIndex } from "@/lib/search/index-ticket";
+import { kickJobs } from "@/lib/jobs/queue";
 import { placeByTarget } from "./state-machine";
 import { targetOf, validateTarget, type Target } from "./targets";
 
@@ -44,7 +46,8 @@ export async function editTicket(
   input: { ticketId: string; actorId: string; expectedVersion: number; patch: TicketEditPatch },
 ): Promise<Ticket> {
   const { patch } = input;
-  return db.transaction(async (tx) => {
+  let indexQueued = false;
+  const result = await db.transaction(async (tx) => {
     const [cur] = await tx.select().from(tickets).where(eq(tickets.id, input.ticketId));
     if (!cur) throw new TicketNotFoundError();
     const m = await getMembership(tx, cur.projectId, input.actorId);
@@ -105,6 +108,11 @@ export async function editTicket(
       .returning();
     if (!updated) throw new ConflictError("다른 사람이 먼저 바꿨어요. 새로고침해 주세요.");
 
+    // 제목·본문이 바뀌면 색인을 다시 만든다(이 함수는 제출된 티켓만 고치므로 초안은 해당 없음).
+    if (set.title !== undefined || set.body !== undefined) {
+      await enqueueIndex(tx, cur.id);
+      indexQueued = true;
+    }
     if (contentChanged) {
       const [event] = await tx
         .insert(ticketEvents)
@@ -130,4 +138,7 @@ export async function editTicket(
     }
     return updated;
   });
+  // 색인 작업을 넣었으면 커밋 뒤 큐를 깨운다(크론은 하루 한 번이라 기다리지 않는다).
+  if (indexQueued) kickJobs();
+  return result;
 }

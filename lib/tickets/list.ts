@@ -10,6 +10,8 @@ import type { ActorCtx } from "./state-machine";
 import { loadDirectory, type TargetOptions } from "./detail";
 import { AI_STATUSES, ASSIGNEE_NONE, defaultView, GROUP_MINE, GROUP_NONE, LIST_CAP, viewsFor, type TicketBadge, type TicketView } from "./views";
 import { submittedOnly, visibleTo } from "./visibility";
+import { hybridTicketSearch } from "./search";
+import { defaultSearchClient, type SearchClient } from "@/lib/search/client";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -199,15 +201,33 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
 export type TicketHit = { id: string; number: number; title: string; status: TicketStatus };
 
 /**
- * 명령 팔레트 검색. 멤버만(아니면 ForbiddenError). `#12`나 `12`는 번호로, 그 밖은 제목·본문 전문 검색 + 제목 부분 일치.
- * 다른 사람의 제출 전 티켓은 나오지 않는다.
+ * 명령 팔레트 검색의 임베딩 거리 상한(코사인 거리 = 1 − 코사인 유사도, `<` 비교).
+ * 상한이 없으면 vector 갈래가 늘 가장 가까운 20개를 내 상관없는 티켓이 섞인다.
+ * e5-small(int8) 거리는 좁은 구간에 몰린다. 평가 세트(services/search/eval/tickets.json, 19건)로 잰 값(RESULTS.md "팔레트 거리 기준"):
+ * - 제목 질의: 같은 그룹 0.054~0.159, 다른 그룹 중앙값 0.151 → 0.15에서 같은 그룹 11/12 유지, 다른 그룹 51% 제거
+ * - 두 어절 짧은 질의: 같은 그룹 0.099~0.174, 다른 그룹 중앙값 0.184 → 같은 그룹 8/12 유지, 다른 그룹 88% 제거
+ * 글자가 같은 건은 형태소·글자 유사도 갈래가 따로 잡으므로, 임베딩은 "가까운 것만" 보태는 쪽으로 잡았다.
  */
-export async function searchTickets(db: Db, input: { projectId: string; userId: string; query: string; limit?: number }): Promise<TicketHit[]> {
+export const PALETTE_MAX_DISTANCE = 0.15;
+/** 임베딩 갈래를 쓰는 최소 질의 길이(글자 수, 한글 한 글자 = 1). 짧은 질의의 임베딩은 뜻이 흐려 잡음이 많다. */
+export const PALETTE_VECTOR_MIN_CHARS = 4;
+
+/**
+ * 명령 팔레트 검색. 멤버만(아니면 ForbiddenError). 다른 사람의 제출 전(작성 중) 티켓은 나오지 않는다.
+ * - `#12`나 `12`는 번호로.
+ * - 그 밖은 제목에 질의가 그대로 든 티켓(최근 수정 순)을 맨 위에, 그 아래 하이브리드 검색(형태소·글자 유사도·임베딩 RRF) 순위.
+ * - 임베딩은 질의가 4글자 이상일 때만, 거리 상한 `PALETTE_MAX_DISTANCE`. 검색 서비스가 느리거나(2초) 실패하면 글자 검색만 쓴다.
+ */
+export async function searchTickets(
+  db: Db,
+  input: { projectId: string; userId: string; query: string; limit?: number; client?: SearchClient },
+): Promise<TicketHit[]> {
   if (!UUID_RE.test(input.projectId)) throw new ForbiddenError("이 프로젝트의 멤버가 아니에요.");
   await getActorCtx(db, input.projectId, input.userId);
   const q = input.query.trim().slice(0, 200);
   if (!q) return [];
-  const visible = visibleTo(input.userId);
+  const limit = input.limit ?? 8;
+  const scope = and(eq(tickets.projectId, input.projectId), visibleTo(input.userId))!;
   const cols = { id: tickets.id, number: tickets.number, title: tickets.title, status: tickets.status };
 
   const num = q.match(/^#?(\d{1,9})$/);
@@ -215,15 +235,27 @@ export async function searchTickets(db: Db, input: { projectId: string; userId: 
     return db
       .select(cols)
       .from(tickets)
-      .where(and(eq(tickets.projectId, input.projectId), eq(tickets.number, Number(num[1])), visible))
+      .where(and(scope, eq(tickets.number, Number(num[1]))))
       .limit(1);
   }
+
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const tsq = sql`plainto_tsquery('simple', ${q})`;
-  return db
-    .select(cols)
-    .from(tickets)
-    .where(and(eq(tickets.projectId, input.projectId), visible, or(ilike(tickets.title, like), sql`${tickets.searchVector} @@ ${tsq}`)))
-    .orderBy(sql`(${tickets.title} ilike ${like}) desc`, desc(tickets.updatedAt))
-    .limit(input.limit ?? 8);
+  const [titleHits, hybrid] = await Promise.all([
+    db.select(cols).from(tickets).where(and(scope, ilike(tickets.title, like))).orderBy(desc(tickets.updatedAt), tickets.id).limit(limit),
+    hybridTicketSearch(db, scope, q, {
+      client: input.client ?? defaultSearchClient,
+      // 제목 포함 티켓과 겹치는 만큼 모자라지 않게 넉넉히 받는다.
+      limit: limit * 2,
+      useVector: [...q].length >= PALETTE_VECTOR_MIN_CHARS,
+      maxDistance: PALETTE_MAX_DISTANCE,
+    }),
+  ]);
+
+  const seen = new Set(titleHits.map((h) => h.id));
+  const rest = hybrid.filter((h) => !seen.has(h.id)).map((h) => h.id);
+  if (titleHits.length >= limit || rest.length === 0) return titleHits.slice(0, limit);
+  const want = rest.slice(0, limit - titleHits.length);
+  const rows = await db.select(cols).from(tickets).where(and(scope, inArray(tickets.id, want)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return [...titleHits, ...want.flatMap((id) => byId.get(id) ?? [])];
 }

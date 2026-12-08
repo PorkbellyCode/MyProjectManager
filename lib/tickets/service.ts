@@ -10,6 +10,7 @@ import { applyAction, TransitionError, type ActorCtx, type TicketAction } from "
 import { NO_TARGET, validateTarget, type Target } from "./targets";
 import { parseLinkedRefs } from "./linked-refs";
 import { isSubmittedStatus } from "./visibility";
+import { enqueueIndex } from "@/lib/search/index-ticket";
 
 export type Ticket = typeof tickets.$inferSelect;
 
@@ -163,6 +164,8 @@ export async function performAction(
       await carrySubscribersToOrigin(tx, cur.id, updated.duplicateOfId);
     }
     await emitNotifications(tx, event, updated);
+    // 제출되는 순간 검색 색인을 예약한다(같은 트랜잭션, 제출 한 번에 한 건).
+    if (action.type === "submit") await enqueueIndex(tx, updated.id);
     // 수락 전 담당자에게서 다른 사람이 가져갔으면 원래 담당자에게 알린다.
     if (action.type === "claim" && cur.assigneeId && cur.assigneeId !== actor.userId) {
       await notifyUsers(tx, [cur.assigneeId], event, updated, "claimed_from");

@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
+import { vector } from "@electric-sql/pglite-pgvector";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { mkdtempSync, cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,7 +17,7 @@ let client: PGlite;
 let rows: Record<string, { assignee_id: string | null; target_group_id: string | null }>;
 
 beforeAll(async () => {
-  client = new PGlite();
+  client = new PGlite({ extensions: { vector, pg_trgm } });
   const pg = drizzle(client);
   const upTo13 = mkdtempSync(path.join(tmpdir(), "mig13-"));
   cpSync(SRC, upTo13, { recursive: true });

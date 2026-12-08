@@ -12,7 +12,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { navItems } from "./nav";
-import { searchTicketsAction } from "@/app/p/[projectId]/tickets/actions";
+import { searchTicketsAction, warmSearchAction } from "@/app/p/[projectId]/tickets/actions";
 import type { TicketHit } from "@/lib/tickets/list";
 import { STATUS_LABEL, ticketRef } from "@/lib/tickets/labels";
 import { StatusDot } from "@/components/ticket/status-badge";
@@ -56,6 +56,11 @@ export function CommandPalette({
     }, 200);
     return () => window.clearTimeout(id);
   }, [projectId, q]);
+
+  // 열 때 검색 서비스를 미리 깨운다(기다리지 않음). 검색 결과 처리는 그대로다.
+  useEffect(() => {
+    if (open && projectId) void warmSearchAction().catch(() => {});
+  }, [open, projectId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

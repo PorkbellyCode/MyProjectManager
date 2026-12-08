@@ -4,7 +4,7 @@ import { createTestDb } from "../helpers/db";
 import { createPgTestDb, pgAvailable } from "../helpers/pg";
 import type { Db } from "@/lib/db";
 import { jobs, type JobKind } from "@/lib/db/schema";
-import { enqueue, runPending, type Handler } from "@/lib/jobs/queue";
+import { drainJobs, enqueue, runPending, type Handler } from "@/lib/jobs/queue";
 import { GET } from "@/app/api/cron/jobs/route";
 
 // connection()은 요청 스코프 밖에서 호출하면 던지므로 테스트에서는 no-op으로 대체한다.
@@ -238,6 +238,55 @@ describe("작업 큐", () => {
       },
     });
     expect(during).toBe("running");
+  });
+
+  test("ticket.index 작업이 먼저 쌓여 있어도 다른 종류(검토·정리본)가 먼저 실행된다", async () => {
+    for (let i = 0; i < 8; i++) await enqueue(db, "ticket.index", { i });
+    const review = await enqueue(db, "ticket.reviewStage", {});
+    const summarize = await enqueue(db, "ticket.summarize", {});
+    const ran: string[] = [];
+    const n = await runPending(db, {
+      "ticket.index": async () => void ran.push("index"),
+      "ticket.reviewStage": async () => void ran.push("review"),
+      "ticket.summarize": async () => void ran.push("summarize"),
+    });
+    expect(n).toBe(5);
+    expect(ran.slice(0, 2)).toEqual(["review", "summarize"]);
+    expect((await getJob(db, review)).status).toBe("done");
+    expect((await getJob(db, summarize)).status).toBe("done");
+  });
+
+  test("drainJobs는 실행할 작업이 없을 때까지 돌고, 처리 중에 새로 생긴 작업(정리본 → 색인)도 처리한다", async () => {
+    for (let i = 0; i < 12; i++) await enqueue(db, "ticket.index", { i });
+    await enqueue(db, "ticket.summarize", {});
+    let indexed = 0;
+    const total = await drainJobs(db, {
+      "ticket.index": async () => void indexed++,
+      "ticket.summarize": async (_p, d) => void (await enqueue(d, "ticket.index", { from: "summary" })),
+    });
+    expect(total).toBe(14);
+    expect(indexed).toBe(13);
+    const rows = await db.select().from(jobs);
+    expect(rows.every((r) => r.status === "done")).toBe(true);
+  });
+
+  test("drainJobs는 시간 예산을 넘기면 더 집지 않는다(실패한 작업은 재시도 시각까지 다시 집지 않는다)", async () => {
+    for (let i = 0; i < 12; i++) await enqueue(db, "ticket.index", { i });
+    let t = 0;
+    const total = await drainJobs(
+      db,
+      {
+        "ticket.index": async () => {
+          t += 10_000;
+        },
+      },
+      { budgetMs: 45_000, now: () => t },
+    );
+    // 한 배치(5건) = 50초 → 예산 45초를 넘겨 두 번째 배치를 시작하지 않는다
+    expect(total).toBe(5);
+    await db.delete(jobs);
+    await enqueue(db, "repo.analyze", {});
+    expect(await drainJobs(db, { "repo.analyze": async () => { throw new Error("x"); } })).toBe(1);
   });
 });
 

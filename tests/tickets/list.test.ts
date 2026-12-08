@@ -190,7 +190,10 @@ describe("ticket list views (PGlite)", () => {
     expect((await searchTickets(db, { projectId: w.project.id, userId: w.fe.id, query: "큐" })).map((h) => h.title).sort()).toEqual(["백엔드 큐", "프론트 큐"].sort());
     // 남의 작성 중(draft)은 안 보이고, AI 검토 중·AI로 해결된 남의 티켓은 보인다.
     expect((await searchTickets(db, { projectId: w.project.id, userId: w.fe.id, query: "초안" })).map((h) => h.title).sort()).toEqual(["검토 중인 초안 건", "철회된 초안 건"].sort());
-    expect((await searchTickets(db, { projectId: w.project.id, userId: w.req.id, query: "요청자 초안" })).map((h) => h.title)).toEqual(["요청자 초안"]);
+    // 본인 초안은 보이고 제목 일치라 맨 위. 형태소 갈래가 "초안"으로 다른(보이는) 티켓도 아래에 붙일 수 있다(하이브리드 검색).
+    const mine = (await searchTickets(db, { projectId: w.project.id, userId: w.req.id, query: "요청자 초안" })).map((h) => h.title);
+    expect(mine[0]).toBe("요청자 초안");
+    expect(mine).not.toContain("다른 사람 초안");
     expect(await searchTickets(db, { projectId: w.project.id, userId: w.fe.id, query: "100%_" })).toEqual([]);
     await expect(searchTickets(db, { projectId: w.project.id, userId: w.outsider.id, query: "큐" })).rejects.toBeInstanceOf(ForbiddenError);
   });

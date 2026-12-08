@@ -1,6 +1,6 @@
 import { index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-export type JobKind = "ticket.reviewStage" | "ticket.silentReview" | "ticket.summarize" | "repo.analyze";
+export type JobKind = "ticket.reviewStage" | "ticket.silentReview" | "ticket.summarize" | "ticket.index" | "repo.analyze";
 export type JobStatus = "pending" | "running" | "done" | "failed";
 
 export const jobs = pgTable(

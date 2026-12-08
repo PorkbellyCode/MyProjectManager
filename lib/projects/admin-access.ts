@@ -26,6 +26,7 @@ export const ADMIN_ACTION_NEED = {
   saveAiKey: "lead",
   deleteAiKey: "lead",
   reanalyzeRepo: "lead",
+  reindexSearch: "lead",
   updateOverviewTags: "lead",
 } as const satisfies Record<string, AdminNeed>;
 

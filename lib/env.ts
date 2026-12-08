@@ -15,6 +15,9 @@ export const env = createEnv({
     LANGFUSE_PUBLIC_KEY: z.string().min(1).optional(),
     LANGFUSE_SECRET_KEY: z.string().min(1).optional(),
     LANGFUSE_BASEURL: z.string().url().optional(),
+    // 검색 서비스(services/search). 둘 중 하나라도 없으면 형태소·임베딩 없이 DB 검색만 한다.
+    SEARCH_SERVICE_URL: z.string().url().optional(),
+    SEARCH_SERVICE_TOKEN: z.string().min(1).optional(),
     MPM_FAKE_AI: z.literal("1").optional(),
     MPM_FAKE_BLOB: z.literal("1").optional(),
   },
