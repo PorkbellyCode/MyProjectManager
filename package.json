@@ -67,7 +67,8 @@
   },
   "devDependencies": {
     "@better-auth/cli": "^1.4.21",
-    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite": "0.6.2",
+    "@electric-sql/pglite-pgvector": "0.1.2",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",

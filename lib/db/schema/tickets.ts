@@ -46,6 +46,12 @@ const tsvector = customType<{ data: string }>({
   },
 });
 
+/**
+ * 트라이그램 검색 대상 텍스트 식. GIN 인덱스(`tickets_search_trgm_idx`)와 완전히 같은 식이어야
+ * 인덱스를 타므로, 유사 티켓 검색 쿼리는 이 식을 그대로 가져다 쓴다.
+ */
+export const ticketSearchText = sql`(coalesce(title, '') || ' ' || coalesce(body, ''))`;
+
 export const tickets = pgTable(
   "tickets",
   {
@@ -76,8 +82,10 @@ export const tickets = pgTable(
     aiAvailable: boolean("ai_available").notNull().default(false),
     /** 낙관적 동시성 제어용 */
     version: integer("version").notNull().default(0),
+    /** 형태소 분석(Kiwi) 토큰을 공백으로 이은 문자열. 채워지기 전(null)에는 제목+본문 원문으로 대신한다. */
+    searchTokens: text("search_tokens"),
     searchVector: tsvector("search_vector").generatedAlwaysAs(
-      sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(body, ''))`,
+      sql`to_tsvector('simple', coalesce(search_tokens, coalesce(title, '') || ' ' || coalesce(body, '')))`,
     ),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -88,6 +96,10 @@ export const tickets = pgTable(
     unique("tickets_project_id_number_unique").on(t.projectId, t.number),
     index("tickets_project_status_idx").on(t.projectId, t.status),
     index("tickets_search_idx").using("gin", t.searchVector),
+    index("tickets_search_trgm_idx").using(
+      "gin",
+      sql`(coalesce(${t.title}, '') || ' ' || coalesce(${t.body}, '')) gin_trgm_ops`,
+    ),
   ],
 );
 
