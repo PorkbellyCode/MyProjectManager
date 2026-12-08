@@ -320,7 +320,15 @@ test("⑦ 담당자 필터 미배정(그룹 큐 포함) + 담당 칸 표시, 열
   await expect(page).toHaveURL(/assignee=none/);
   await expect(page.getByRole("button", { name: "담당자: 미배정" })).toBeVisible();
   const row = table(page).getByRole("row").filter({ hasText: queued.title });
-  await expect(row.getByRole("cell").last()).toContainText(`미배정${seed.groups.frontend.name} 그룹`);
+  // 담당 그룹 / 담당자 두 열
+  const headers = await table(page).getByRole("columnheader").allInnerTexts();
+  expect(headers.slice(-2).map((h) => h.trim())).toEqual(["담당 그룹", "담당자"]);
+  await expect(row.getByRole("cell").nth(-2)).toHaveText(seed.groups.frontend.name);
+  // 넓은 화면에서는 담당자 칸 둘째 줄(그룹 이름)이 숨는다: 보이는 글자(innerText)로 본다
+  await expect.poll(() => row.getByRole("cell").last().innerText()).toBe("미배정");
+  // 정렬 안내 줄은 없고, 긴급도 머리글 툴팁으로 남는다
+  await expect(page.getByText("긴급도 높은 순, 같으면 최근 변경 순")).toHaveCount(0);
+  await expect(table(page).getByRole("columnheader", { name: "긴급도" })).toHaveAttribute("title", /긴급도 높은 순/);
 
   // 등록일 열을 오른쪽으로 끌면 넓어지고, 새로고침 뒤에도 유지된다
   const head = table(page).getByRole("columnheader", { name: "등록일" });

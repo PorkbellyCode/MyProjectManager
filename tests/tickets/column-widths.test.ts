@@ -25,7 +25,8 @@ describe("티켓 목록 열 너비 저장값 해석", () => {
       category: 96,
       urgency: 96,
       status: 120,
-      assignee: 150,
+      group: 120,
+      assignee: 110,
     });
     expect(MAX_COLUMN_WIDTH).toBe(480);
   });
