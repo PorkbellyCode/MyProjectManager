@@ -51,3 +51,8 @@ def test_analyze_text_too_long(client, auth):
 def test_health_no_auth(client):
     r = client.get("/health")
     assert r.status_code == 200 and r.json()["ok"] is True
+
+
+def test_analyze_boundary_ok(client, auth):
+    r = client.post("/analyze", json={"texts": ["a" * 8000] * 32}, headers=auth)
+    assert r.status_code == 200 and len(r.json()["tokens"]) == 32
