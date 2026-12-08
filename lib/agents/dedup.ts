@@ -33,6 +33,8 @@ export type DedupPreCandidate = { id: string; number: number; title: string; mat
  */
 export const dedupPrompt = (ticketPromptText: string, candidates: DedupPreCandidate[]): string => {
   if (candidates.length === 0) return ticketPromptText;
-  const lines = candidates.map((c) => `- #${c.number} ${c.title} (id: ${c.id}, 찾은 방식: ${c.matchedBy.join(", ")})`);
+  // 제목의 줄바꿈·연속 공백은 한 칸으로 접는다(한 후보 = 한 줄 목록 모양을 지킨다).
+  const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+  const lines = candidates.map((c) => `- #${c.number} ${oneLine(c.title)} (id: ${c.id}, 찾은 방식: ${c.matchedBy.join(", ")})`);
   return `${ticketPromptText}\n\n## 먼저 찾아 둔 비슷한 티켓(같은 건인지는 기준대로 직접 확인)\n${lines.join("\n")}`;
 };

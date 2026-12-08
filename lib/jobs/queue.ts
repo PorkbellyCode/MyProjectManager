@@ -58,7 +58,9 @@ export async function runPending(
       .select()
       .from(jobs)
       .where(and(eq(jobs.status, "pending"), lte(jobs.runAfter, sql`now()`)))
-      .orderBy(asc(jobs.createdAt), asc(jobs.id))
+      // 색인(ticket.index)은 다른 종류(검토·정리본·레포 분석) 뒤로 미룬다. "검색 색인 다시 만들기"로 수백 건이 쌓여도
+      // 뒤에 들어온 AI 검토가 그 밑에 깔리지 않게 한다(false < true).
+      .orderBy(sql`${jobs.kind} = 'ticket.index'`, asc(jobs.createdAt), asc(jobs.id))
       .limit(limit)
       .for("update", { skipLocked: true });
     for (const row of rows) {
@@ -117,10 +119,40 @@ export async function runPending(
   return claimed.length;
 }
 
-/** 응답이 끝난 뒤 작업 큐를 한 번 돌린다. 크론이 못 미친 부분을 즉시 처리하는 용도. */
+/**
+ * 한 번 깨울 때 큐를 비우는 데 쓰는 시간 예산. 예산이 남아 있을 때만 다음 배치를 집으므로
+ * 실제 실행 시간은 예산 + 마지막 배치(보통 색인 몇 초, 최악은 핸들러 제한 시간) 정도다.
+ * Vercel 함수 기본 최대 실행 시간(300초) 안에 들어오도록 짧게 잡는다.
+ */
+export const DRAIN_BUDGET_MS = 50_000;
+
+/**
+ * 실행할 작업이 없을 때까지(또는 시간 예산이 다 될 때까지) `runPending`을 되풀이한다. 처리한 작업 수를 돌려준다.
+ * - 처리 중에 새로 생긴 작업(정리본 저장 → 색인)도 같은 실행에서 이어서 처리한다.
+ * - 실패한 작업은 `runAfter`가 미래로 밀리므로 다시 집지 않는다. 재시도는 그 시각 이후의 다음 깨우기·크론 몫이다
+ *   (모든 작업 종류가 같다).
+ */
+export async function drainJobs(
+  db: Db,
+  handlers: Handlers,
+  opts: { budgetMs?: number; now?: () => number } = {},
+): Promise<number> {
+  const now = opts.now ?? Date.now;
+  const budgetMs = opts.budgetMs ?? DRAIN_BUDGET_MS;
+  const started = now();
+  let total = 0;
+  while (now() - started < budgetMs) {
+    const n = await runPending(db, handlers);
+    total += n;
+    if (n === 0) break;
+  }
+  return total;
+}
+
+/** 응답이 끝난 뒤 작업 큐를 비운다(시간 예산 안에서). 크론(하루 한 번)이 못 미친 부분을 즉시 처리하는 용도. */
 export function kickJobs(): void {
   after(async () => {
     const [{ db }, { handlers }] = await Promise.all([import("@/lib/db"), import("./handlers")]);
-    await runPending(db, handlers);
+    await drainJobs(db, handlers);
   });
 }

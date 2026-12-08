@@ -98,6 +98,23 @@ export function createSearchClient(opts: SearchClientOptions = {}): SearchClient
   };
 }
 
+/**
+ * 서비스를 미리 깨운다(명령 팔레트를 열 때). 0대로 멈춰 있던 머신이 첫 검색 전에 일어나게 `GET /health`만 부른다.
+ * 토큰을 붙이지 않는다(/health는 인증이 없다). URL이 없으면 아무것도 안 한다. 결과는 버리고, 절대 던지지 않는다.
+ * 기다리는 시간은 깨어나는 시간을 넉넉히 덮도록 길게 잡는다(응답 뒤 after()에서 돌리므로 사용자는 기다리지 않는다).
+ */
+export async function warmSearchService(opts: { url?: string; fetch?: typeof fetch; timeoutMs?: number } = {}): Promise<void> {
+  const url = "url" in opts ? opts.url : env.SEARCH_SERVICE_URL;
+  if (!url) return;
+  const doFetch = opts.fetch ?? globalThis.fetch;
+  try {
+    const res = await doFetch(`${url.replace(/\/+$/, "")}/health`, { method: "GET", signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000) });
+    await res.body?.cancel();
+  } catch {
+    // 깨우기는 덤이다: 실패해도 검색은 평소처럼 대체 경로로 동작한다.
+  }
+}
+
 let cachedDefault: SearchClient | undefined;
 /** 환경 변수로 만든 기본 클라이언트(검색용 2초 타임아웃). 처음 쓸 때 만든다. */
 export const defaultSearchClient: SearchClient = {

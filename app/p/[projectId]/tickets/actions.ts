@@ -2,6 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { comments, tickets } from "@/lib/db/schema";
@@ -23,6 +24,7 @@ import { isUuid } from "@/lib/tickets/detail";
 import { editTicket, TicketEditInputError } from "@/lib/tickets/edit";
 import { requestRereview } from "@/lib/review/rereview";
 import { kickJobs } from "@/lib/jobs/queue";
+import { warmSearchService } from "@/lib/search/client";
 import {
   ConflictError,
   createDraft,
@@ -467,4 +469,13 @@ export async function searchTicketsAction(projectId: string, query: unknown): Pr
     if (e instanceof ForbiddenError) return [];
     throw e;
   }
+}
+
+/**
+ * 명령 팔레트를 열 때 검색 서비스를 미리 깨운다. 바로 응답하고 깨우기는 응답 뒤(after)에 돌리므로
+ * 뒤이은 검색 액션을 붙잡지 않는다. 로그인하지 않았거나 서비스 설정이 없으면 아무것도 안 한다. 던지지 않는다.
+ */
+export async function warmSearchAction(): Promise<void> {
+  if (!(await getSessionUser().catch(() => null))) return;
+  after(() => warmSearchService());
 }

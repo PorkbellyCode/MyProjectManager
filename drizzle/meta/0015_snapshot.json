@@ -1302,7 +1302,7 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "as": "to_tsvector('simple', coalesce(search_tokens, coalesce(title, '') || ' ' || coalesce(body, '')))",
+            "as": "to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(body, '') || ' ' || coalesce(nullif(search_tokens, ''), ''))",
             "type": "stored"
           }
         },

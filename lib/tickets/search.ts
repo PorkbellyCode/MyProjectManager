@@ -31,6 +31,11 @@ const BRANCH_LIMIT = 20;
 const RRF_K = 60;
 /** trigram 갈래의 word_similarity 기준. */
 const TRIGRAM_THRESHOLD = 0.3;
+/**
+ * trigram 갈래 질의의 최대 길이. word_similarity는 "질의의 trigram 중 티켓에 있는 비율"이라
+ * 긴 질의(티켓 본문 전체)는 진짜 중복이어도 기준(0.3)을 못 넘는다. 그래서 첫 줄만, 이 길이까지만 쓴다.
+ */
+const TRIGRAM_QUERY_CHARS = 100;
 /** keyword 갈래에 넣는 토큰 수 상한(긴 질의로 쿼리가 커지지 않게). */
 const MAX_TOKENS = 64;
 const MATCH_ORDER: MatchedBy[] = ["keyword", "trigram", "vector"];
@@ -122,6 +127,7 @@ function fuse(lists: [MatchedBy, Ranked][]): HybridHit[] {
  * 하이브리드 검색의 공통 부분: keyword·trigram·vector 세 갈래를 돌려 RRF로 합친다.
  * `scope`는 `tickets` 열에 대한 조건(프로젝트·공개 범위·자기 제외 등)으로, 세 갈래 모두에 똑같이 붙는다.
  * 검색 서비스가 실패해도(null) keyword(공백 분리)·trigram 결과는 나온다.
+ * keyword·vector는 질의 전체를, trigram은 질의의 첫 줄(최대 100자)을 쓴다.
  * `maxDistance`: vector 갈래의 코사인 거리 상한. 기본(undefined)은 상한 없음 — 중복 확인은 후보를 넓게 받아 에이전트가 판정한다.
  * 사람이 바로 보는 목록(명령 팔레트)은 상한을 줘서 상관없는 가까운 20개가 섞이지 않게 한다.
  */
@@ -139,7 +145,9 @@ export async function hybridTicketSearch(
     const analyzed = (await client.analyze([q]))?.[0];
     return keywordBranch(db, scope, analyzed && analyzed.length > 0 ? analyzed : splitWords(q));
   })();
-  const trigram = trigramBranch(db, scope, q);
+  // 중복 확인 사전 후보의 질의는 `제목\n본문`이라 첫 줄이 곧 제목이다. 본문이 다르게 쓰인 중복도 제목으로 잡는다.
+  const trigramQuery = (q.split("\n").find((l) => l.trim()) ?? q).trim().slice(0, TRIGRAM_QUERY_CHARS);
+  const trigram = trigramBranch(db, scope, trigramQuery);
   const vector = (async (): Promise<Ranked> => {
     if (!useVector) return [];
     const emb = await client.embed([q], "query");

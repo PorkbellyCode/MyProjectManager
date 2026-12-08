@@ -1,20 +1,27 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
-import { ticketEmbeddings, ticketSummaries, tickets } from "@/lib/db/schema";
+import { jobs, ticketEmbeddings, ticketSummaries, tickets } from "@/lib/db/schema";
 import { enqueue } from "@/lib/jobs/queue";
 import { submittedOnly } from "@/lib/tickets/visibility";
 import { createSearchClient, type SearchClient } from "./client";
 
-/** 색인 작업은 검색(2초)보다 느긋하게 기다린다(Global Constraint: 10초). 처음 쓸 때 만든다. */
+/**
+ * 색인 작업은 검색(2초)보다 느긋하게 기다린다. 서비스가 0대로 멈춰 있다가 깨어나 모델을 올리는 시간까지 담는다.
+ * 작업 핸들러 제한 시간(120초)보다 충분히 짧고, 색인은 큐에서 다른 작업 뒤로 밀리므로 검토를 막지 않는다.
+ */
+export const INDEX_TIMEOUT_MS = 45_000;
+
+/** 처음 쓸 때 만든다. */
 let cachedIndexClient: SearchClient | undefined;
+const indexClient = () => (cachedIndexClient ??= createSearchClient({ timeoutMs: INDEX_TIMEOUT_MS }));
 export const indexSearchClient: SearchClient = {
   get enabled() {
-    return (cachedIndexClient ??= createSearchClient({ timeoutMs: 10_000 })).enabled;
+    return indexClient().enabled;
   },
-  analyze: (texts) => (cachedIndexClient ??= createSearchClient({ timeoutMs: 10_000 })).analyze(texts),
-  embed: (texts, kind) => (cachedIndexClient ??= createSearchClient({ timeoutMs: 10_000 })).embed(texts, kind),
+  analyze: (texts) => indexClient().analyze(texts),
+  embed: (texts, kind) => indexClient().embed(texts, kind),
 };
 
 export type IndexResult = "indexed" | "skipped" | "unavailable";
@@ -83,9 +90,52 @@ export async function runIndexJob(db: Db, payload: unknown, client: SearchClient
 export const enqueueIndex = (tx: Db, ticketId: string, force?: boolean) =>
   enqueue(tx, "ticket.index", force ? { ticketId, force: true } : { ticketId });
 
-/** 프로젝트의 제출된 티켓 전부를 강제로 다시 색인하도록 큐에 넣는다(모델을 바꾼 뒤 관리자 "다시 만들기"). 개수를 돌려준다. */
+/**
+ * 프로젝트의 제출된 티켓 전부를 강제로 다시 색인하도록 큐에 넣는다(모델을 바꾼 뒤 관리자 "다시 만들기"). 새로 넣은 작업 수를 돌려준다.
+ * - 한 트랜잭션에서, 작업은 INSERT … SELECT 한 문장으로 넣는다.
+ * - 이미 대기·실행 중인 색인 작업이 있는 티켓은 새로 넣지 않는다(두 번 눌러도 겹치지 않음).
+ *   그중 대기 중인 작업은 force로 바꿔 모델이 바뀐 뒤에도 다시 만들게 한다.
+ */
 export async function reindexProject(db: Db, projectId: string): Promise<number> {
-  const rows = await db.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.projectId, projectId), submittedOnly()));
-  for (const r of rows) await enqueueIndex(db, r.id, true);
-  return rows.length;
+  const inProject = and(eq(tickets.projectId, projectId), submittedOnly());
+  const ticketIdOf = sql`(${jobs.payload} ->> 'ticketId')`;
+  const openIndexJob = and(eq(jobs.kind, "ticket.index"), inArray(jobs.status, ["pending", "running"]));
+  return db.transaction(async (tx) => {
+    await tx
+      .update(jobs)
+      .set({ payload: sql`${jobs.payload} || '{"force": true}'::jsonb` })
+      .where(
+        and(
+          eq(jobs.kind, "ticket.index"),
+          eq(jobs.status, "pending"),
+          sql`${ticketIdOf} in (select ${tickets.id}::text from ${tickets} where ${inProject})`,
+        ),
+      );
+    const inserted = await tx
+      .insert(jobs)
+      .select(
+        tx
+          // insert … select는 표의 열을 정의 순서대로 모두 골라야 한다(나머지는 기본값과 같은 값).
+          .select({
+            id: sql`gen_random_uuid()`.as("id"),
+            kind: sql`'ticket.index'`.as("kind"),
+            payload: sql`jsonb_build_object('ticketId', ${tickets.id}, 'force', true)`.as("payload"),
+            status: sql`'pending'`.as("status"),
+            attempts: sql`0`.as("attempts"),
+            lastError: sql`null`.as("last_error"),
+            runAfter: sql`now()`.as("run_after"),
+            createdAt: sql`now()`.as("created_at"),
+            updatedAt: sql`now()`.as("updated_at"),
+          })
+          .from(tickets)
+          .where(
+            and(
+              inProject,
+              sql`not exists (select 1 from ${jobs} where ${openIndexJob} and ${ticketIdOf} = ${tickets.id}::text)`,
+            ),
+          ),
+      )
+      .returning({ id: jobs.id });
+    return inserted.length;
+  });
 }

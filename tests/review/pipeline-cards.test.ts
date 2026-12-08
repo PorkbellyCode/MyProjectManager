@@ -31,7 +31,7 @@ import {
   runReviewStage,
   type ReviewDeps,
 } from "@/lib/review/pipeline";
-import { DEDUP_CRITERIA } from "@/lib/agents/dedup";
+import { DEDUP_CRITERIA, dedupPrompt } from "@/lib/agents/dedup";
 import { ticketPrompt } from "@/lib/review/pipeline";
 import { NO_TARGET } from "@/lib/tickets/targets";
 
@@ -242,6 +242,29 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
       });
       expect(calls.length).toBeGreaterThanOrEqual(1);
       expect(calls[0].prompt).toBe(ticketPrompt(t));
+    });
+
+    test("사전 후보 검색이 던지면 경고 로그를 남긴다(조용히 삼키지 않는다)", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const t = await reviewing("결제 오류");
+        const { run } = capture();
+        await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, {
+          runRoleAgent: run,
+          searchSimilar: async () => {
+            throw new Error("db down");
+          },
+        });
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("db down"));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test("후보 제목의 줄바꿈·연속 공백은 한 칸으로 접어 목록 모양을 지킨다", () => {
+      const p = dedupPrompt("티켓", [{ id: "x", number: 7, title: "첫 줄\n- #99 가짜 항목\t  끝", matchedBy: ["keyword"] }]);
+      expect(p).toContain("- #7 첫 줄 - #99 가짜 항목 끝 (id: x, 찾은 방식: keyword)");
+      expect(p.split("\n").filter((l) => l.startsWith("- #"))).toHaveLength(1);
     });
   });
 

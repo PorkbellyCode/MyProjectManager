@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
@@ -11,6 +11,9 @@ import { editTicket, TicketEditInputError } from "@/lib/tickets/edit";
 import { InvalidTargetError, NO_TARGET } from "@/lib/tickets/targets";
 import { setGroupMembers, upsertGroup } from "@/lib/groups/service";
 import type { Target } from "@/lib/tickets/targets";
+
+// 수정 뒤 kickJobs()가 부르는 after()는 요청 범위 밖에서 던지므로 no-op으로 바꾼다.
+vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
 
 async function buildWorld(db: Db) {
   const auth = createAuth(db);

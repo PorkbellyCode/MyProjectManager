@@ -195,3 +195,42 @@ describe("hybridTicketSearch maxDistance", () => {
     expect(all).toContain(ids.rec);
   });
 });
+
+describe("서비스가 꺼졌을 때의 대체 검색(색인된 티켓)", () => {
+  let pid: string;
+  const DUP_TITLE = "요약 화면에서 날짜가 하루씩 밀려 보여요";
+  beforeAll(async () => {
+    const auth = createAuth(db);
+    const lead = await signUp(auth, "lead@fallback.test", "리드");
+    pid = (await makeProject(db, auth, "search-fallback", lead.id)).project.id;
+    await addTicket("indexedDate", { projectId: pid, title: "요약에서 날짜가 하루 밀려요", tokens: "요약 날짜 하루 밀리" });
+    await addTicket("dupOrigin", {
+      projectId: pid,
+      title: DUP_TITLE,
+      body:
+        "어제 녹음한 메모를 열어 보면 요약 카드 위쪽에 찍힌 날짜가 실제로 녹음한 날보다 하루 앞서 있습니다. " +
+        "아이폰에서 앱을 다시 켜도 그대로이고, 설정에서 시간대를 서울로 바꿔도 달라지지 않았습니다. " +
+        "밤 열한 시 이후에 녹음한 메모에서 특히 자주 보입니다. 목록 화면의 날짜는 맞게 나옵니다.",
+      tokens: "요약 화면 날짜 하루 밀리 보이 녹음 메모 요약 카드 날짜 실제 녹음 날 하루 앞서 아이폰 앱 켜 설정 시간대 서울 바꾸",
+    });
+  });
+
+  test("'날짜가'처럼 조사가 붙은 공백 분리 질의도 형태소로 색인된 티켓을 keyword 갈래에서 찾는다", async () => {
+    const rs = await searchSimilarTickets(db, pid, "날짜가", undefined, 5, nullClient);
+    expect(idsOf(rs)).toContain(ids.indexedDate);
+    expect(rs.find((r) => r.id === ids.indexedDate)?.matchedBy).toContain("keyword");
+  });
+
+  test("본문을 다르게 쓴 중복 티켓도 중복 확인 사전 후보 질의(제목+본문 앞 1,000자)로 trigram 갈래에서 찾는다", async () => {
+    const title = "요약 화면 날짜가 하루 밀려 보여요";
+    const body =
+      "갤럭시에서 저녁 늦게 남긴 음성 기록을 정리해 주면, 정리된 글 맨 위 날짜 표시가 하루 이르게 나옵니다. " +
+      "다시 설치해 봐도 똑같고 다른 기록들은 문제없어 보입니다. 혹시 서버 시간 기준이 다른 건 아닌지 확인 부탁드립니다. " +
+      "급하진 않지만 매일 쓰는 기능이라 불편합니다.";
+    // lib/review/pipeline.ts findPreCandidates와 같은 질의 모양(pipeline-cards 테스트가 이 모양을 고정한다)
+    const q = `${title}\n${body}`.slice(0, 1000);
+    const rs = await searchSimilarTickets(db, pid, q, undefined, 5, nullClient);
+    expect(idsOf(rs)).toContain(ids.dupOrigin);
+    expect(rs.find((r) => r.id === ids.dupOrigin)?.matchedBy).toContain("trigram");
+  });
+});

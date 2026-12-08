@@ -319,7 +319,8 @@ async function findPreCandidates(db: Db, t: Ticket, deps: ReviewDeps) {
   try {
     const search = deps.searchSimilar ?? searchSimilarTickets;
     return await search(db, t.projectId, `${t.title}\n${t.body}`.slice(0, PRE_CANDIDATE_QUERY_CHARS), t.id, PRE_CANDIDATE_LIMIT);
-  } catch {
+  } catch (err) {
+    console.warn(`[review] 사전 후보 검색 실패(후보 없이 진행): ${err instanceof Error ? err.message : String(err)}`);
     return [];
   }
 }
@@ -692,6 +693,7 @@ export async function submitTicket(db: Db, input: AnswerBase & { target: Target 
     if (aiReady && before.status !== "draft") await enqueue(tx, "ticket.summarize", { ticketId: t.id, version: t.version });
     return t;
   });
-  if (aiReady) kickJobs();
+  // AI를 못 써도 제출 때 넣은 색인 작업(ticket.index)이 있으니 항상 깨운다.
+  kickJobs();
   return updated;
 }

@@ -82,10 +82,10 @@ export const tickets = pgTable(
     aiAvailable: boolean("ai_available").notNull().default(false),
     /** 낙관적 동시성 제어용 */
     version: integer("version").notNull().default(0),
-    /** 형태소 분석(Kiwi) 토큰을 공백으로 이은 문자열. 채워지기 전(null)에는 제목+본문 원문으로 대신한다. */
+    /** 형태소 분석(Kiwi) 토큰을 공백으로 이은 문자열. search_vector에는 제목+본문 원문과 함께 들어간다(서비스가 꺼져 공백으로 나눈 질의도 맞도록). */
     searchTokens: text("search_tokens"),
     searchVector: tsvector("search_vector").generatedAlwaysAs(
-      sql`to_tsvector('simple', coalesce(search_tokens, coalesce(title, '') || ' ' || coalesce(body, '')))`,
+      sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(body, '') || ' ' || coalesce(nullif(search_tokens, ''), ''))`,
     ),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),

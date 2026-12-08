@@ -16,10 +16,12 @@ import { NO_TARGET } from "@/lib/tickets/targets";
 import { MAX_ATTEMPTS, runPending } from "@/lib/jobs/queue";
 import { handlers } from "@/lib/jobs/handlers";
 import { ADMIN_ACTION_NEED, requireAdminAccess } from "@/lib/projects/admin-access";
-import { indexTicket, reindexProject, runIndexJob } from "@/lib/search/index-ticket";
+import { INDEX_TIMEOUT_MS, indexTicket, reindexProject, runIndexJob } from "@/lib/search/index-ticket";
 import { createSearchClient, type SearchClient } from "@/lib/search/client";
 
-vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
+const afterSpy = vi.hoisted(() => ({ calls: 0 }));
+// kickJobs()는 after()로 큐를 돌린다. 호출 횟수만 센다(실제로 돌리지는 않음).
+vi.mock("next/server", () => ({ after: () => void afterSpy.calls++, connection: async () => {} }));
 
 type Run = typeof runRoleAgent;
 const SUMMARY = { summary: "요약문", fields: [{ key: "steps", value: "클릭" }], fillRate: 0.5, urgencyNote: null };
@@ -216,6 +218,62 @@ describe("검색 색인 (PGlite)", () => {
     } finally {
       await close2();
     }
+  });
+
+  test("reindexProject는 한 번에 넣고 개수를 맞게 돌려주며, 두 번 눌러도 대기 중인 작업을 겹치지 않는다", async () => {
+    const { db: db2, close: close2 } = await createTestDb();
+    try {
+      const auth = createAuth(db2);
+      const lead = await signUp(auth, "l2@r.com", "리드");
+      const req = await signUp(auth, "r2@r.com", "요청자");
+      const { project, orgId } = await makeProject(db2, auth, "re-proj2", lead.id, { isDemo: true });
+      await addMember(auth, orgId, req.id, "requester");
+      const actor = await getActorCtx(db2, project.id, req.id);
+      const ids: string[] = [];
+      for (const title of ["a", "b", "c"]) {
+        const d = await createDraft(db2, { projectId: project.id, authorId: req.id, title, body: "b", category: "defect", urgency: "normal" });
+        await performAction(db2, { ticketId: d.id, expectedVersion: d.version, action: { type: "submit", target: NO_TARGET }, actor });
+        ids.push(d.id);
+      }
+      await createDraft(db2, { projectId: project.id, authorId: req.id, title: "초안", body: "b", category: "defect", urgency: "normal" });
+      // 제출 때 생긴 작업 중 a는 아직 대기(force 아님), b는 끝남, c는 실행 중
+      const all = await db2.select().from(jobs).where(eq(jobs.kind, "ticket.index"));
+      const jobOf = (id: string) => all.find((j) => (j.payload as { ticketId: string }).ticketId === id)!;
+      await db2.update(jobs).set({ status: "done" }).where(eq(jobs.id, jobOf(ids[1]).id));
+      await db2.update(jobs).set({ status: "running" }).where(eq(jobs.id, jobOf(ids[2]).id));
+
+      expect(await reindexProject(db2, project.id)).toBe(1); // b만 새로 넣는다
+      expect(await reindexProject(db2, project.id)).toBe(0); // 두 번째는 겹치지 않는다
+      const open = (await db2.select().from(jobs).where(eq(jobs.kind, "ticket.index"))).filter((j) => j.status === "pending" || j.status === "running");
+      expect(open).toHaveLength(3);
+      // 대기 중이던 a 작업은 force로 바뀌어 모델이 바뀐 뒤에도 다시 만든다
+      expect(open.find((j) => j.id === jobOf(ids[0]).id)?.payload).toEqual({ ticketId: ids[0], force: true });
+      expect(open.filter((j) => (j.payload as { ticketId: string }).ticketId === ids[1]).map((j) => j.payload)).toEqual([{ ticketId: ids[1], force: true }]);
+    } finally {
+      await close2();
+    }
+  });
+
+  test("색인 작업의 서비스 대기 시간은 45초(깨어나는 시간 포함)", () => {
+    expect(INDEX_TIMEOUT_MS).toBe(45_000);
+  });
+
+  test("제출된 티켓의 제목·본문 수정은 작업 큐를 깨운다(kickJobs)", async () => {
+    const t = await submit();
+    const before = afterSpy.calls;
+    await editTicket(db, { ticketId: t.id, actorId: w.req.id, expectedVersion: t.version, patch: { body: "고친 본문" } });
+    expect(afterSpy.calls).toBe(before + 1);
+  });
+
+  test("AI를 쓸 수 없는 프로젝트에서 submitTicket으로 제출해도 작업 큐를 깨운다", async () => {
+    const auth = createAuth(db);
+    const lead = await signUp(auth, "noai-lead@i.com", "리드");
+    const { project } = await makeProject(db, auth, "noai-proj", lead.id, { isDemo: true });
+    const d = await createDraft(db, { projectId: project.id, authorId: lead.id, title: "AI 없음", body: "b", category: "defect", urgency: "normal" });
+    const before = afterSpy.calls;
+    await submitTicket(db, { ticketId: d.id, expectedVersion: d.version, actor: await getActorCtx(db, project.id, lead.id), target: NO_TARGET });
+    expect(await indexJobs(d.id)).toHaveLength(1);
+    expect(afterSpy.calls).toBe(before + 1);
   });
 
   test("다시 만들기는 리드만: 리드가 아니면 Forbidden", async () => {

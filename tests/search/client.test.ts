@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSearchClient } from "@/lib/search/client";
+import { createSearchClient, warmSearchService } from "@/lib/search/client";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -81,5 +81,30 @@ describe("createSearchClient", () => {
     const c = createSearchClient({ url: "http://search.test", token: "tok", fetch });
     expect(await c.analyze(["a"])).toBeNull();
     expect(await c.embed(["a"], "query")).toBeNull();
+  });
+});
+
+describe("warmSearchService (명령 팔레트를 열 때 미리 깨우기)", () => {
+  test("설정이 없으면 요청하지 않는다", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await warmSearchService({ url: undefined, fetch });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test("설정이 있으면 토큰 없이 GET /health를 부른다", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ ok: true }));
+    await warmSearchService({ url: "http://search.test/", fetch });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("http://search.test/health");
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(JSON.stringify(init?.headers ?? {})).not.toContain("authorization");
+  });
+
+  test("실패해도 던지지 않는다", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      throw new Error("down");
+    });
+    await expect(warmSearchService({ url: "http://search.test", fetch })).resolves.toBeUndefined();
   });
 });

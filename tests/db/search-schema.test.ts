@@ -38,7 +38,12 @@ describe("유사 티켓 검색 스키마", () => {
     await db.update(tickets).set({ searchTokens: "kiwi 토큰" });
     const m = await run(db, sql`select 1 from tickets where search_vector @@ to_tsquery('simple', 'kiwi')`);
     expect(m.rows).toHaveLength(1);
+    // 토큰이 있어도 원문 어절(제목·본문)은 그대로 남는다: 서비스가 꺼졌을 때 공백 분리 질의도 맞아야 한다
     const n = await run(db, sql`select 1 from tickets where search_vector @@ to_tsquery('simple', '결제')`);
-    expect(n.rows).toHaveLength(0);
+    expect(n.rows).toHaveLength(1);
+    // 뽑을 토큰이 없어 ''로 저장돼도 원문으로 찾힌다
+    await db.update(tickets).set({ searchTokens: "" });
+    const e = await run(db, sql`select 1 from tickets where search_vector @@ to_tsquery('simple', '로그인')`);
+    expect(e.rows).toHaveLength(1);
   });
 });
