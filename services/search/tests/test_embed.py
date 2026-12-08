@@ -104,3 +104,18 @@ def test_default_model_is_registered_e5():
 def test_embed_dim_matches_registry(embedded):
     if embedded["model"] in CUSTOM_MODELS:
         assert embedded["dim"] == CUSTOM_MODELS[embedded["model"]][1]
+
+
+def test_embed_batch_equals_separate_calls(client, auth):
+    # 배치 1 결정의 회귀 테스트: 한 번에 보내든 따로 보내든 벡터가 같아야 색인·검색이 일치한다
+    a, b = "어제 메모를 고정했더니 날짜가 바뀌었어요", "녹음이 늦게 시작돼서 앞부분이 잘려요 " * 20
+
+    def vecs(texts):
+        r = client.post("/embed", json={"texts": texts, "kind": "passage"}, headers=auth)
+        assert r.status_code == 200
+        return r.json()["vectors"]
+
+    together = vecs([a, b])
+    separate = vecs([a]) + vecs([b])
+    for x, y in zip(together, separate):
+        assert max(abs(p - q) for p, q in zip(x, y)) < 1e-5
