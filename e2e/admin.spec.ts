@@ -380,3 +380,25 @@ test("⑨ 해소 검사 모델을 Sonnet으로 바꿔 저장하면 새 버전이
   await expect(page.getByText("이 프로젝트의 티켓 중 내용이 비슷한 것을 찾아봐요.")).toBeVisible();
   await expect(page.getByText("searchTickets", { exact: true })).toBeVisible();
 });
+
+test("⑩ 검색 색인 다시 만들기: 리드가 누르면 결과 문구가 나오고, 개발자는 설정 화면(버튼)에 들어갈 수 없다", async ({ page, browser }) => {
+  const seed = readSeed();
+  await login(page, "lead");
+  await page.goto(`/p/${seed.claudeProject.id}/admin/settings`);
+  const card = page.getByRole("region", { name: "검색" });
+  await expect(card.getByText("새 검색 방식으로 기존 티켓을 다시 색인해요. 몇 분 걸릴 수 있어요.")).toBeVisible();
+  // e2e 환경에는 검색 서비스 env가 없다.
+  await expect(card.getByText("검색 서비스가 연결되지 않아 글자 검색만 써요.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await card.getByRole("button", { name: "검색 색인 다시 만들기" }).click();
+  await expect(card.getByText(/^티켓 \d+건을 색인 대기열에 넣었어요\.$/)).toBeVisible();
+  await shot(page, "task-9-reindex.png");
+
+  const ctx = await browser.newContext();
+  const other = await ctx.newPage();
+  await login(other, "dev");
+  await other.goto(`/p/${seed.claudeProject.id}/admin/settings`);
+  await expect(other.getByRole("heading", { name: "권한이 없어요" })).toBeVisible();
+  await expect(other.getByRole("button", { name: "검색 색인 다시 만들기" })).toHaveCount(0);
+  await ctx.close();
+});
