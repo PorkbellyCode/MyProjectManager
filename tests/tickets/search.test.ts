@@ -6,7 +6,9 @@ import type { Db } from "@/lib/db";
 import { ticketEmbeddings, tickets } from "@/lib/db/schema";
 import type { TicketStatus } from "@/lib/db/schema/tickets";
 import type { SearchClient } from "@/lib/search/client";
-import { searchSimilarTickets } from "@/lib/tickets/search";
+import { and, eq } from "drizzle-orm";
+import { submittedOnly } from "@/lib/tickets/visibility";
+import { hybridTicketSearch, searchSimilarTickets } from "@/lib/tickets/search";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -173,5 +175,23 @@ describe("searchSimilarTickets (하이브리드)", () => {
     expect(await searchSimilarTickets(db, projectId, "   ", undefined, 5, client)).toEqual([]);
     expect(client.analyze).not.toHaveBeenCalled();
     expect(client.embed).not.toHaveBeenCalled();
+  });
+});
+
+describe("hybridTicketSearch maxDistance", () => {
+  const q = "음성 메모 저장 실패";
+  const client = fakeClient({ vectors: { [q]: [1, 0, 0] } });
+
+  test("maxDistance를 주면 먼 벡터(rec, 거리 1)는 빠지고 가까운 벡터(sem, 거리 0)는 남는다", async () => {
+    const scope = and(eq(tickets.projectId, projectId), submittedOnly())!;
+    const ids1 = idsOf(await hybridTicketSearch(db, scope, q, { client, limit: 10, maxDistance: 0.5 }));
+    expect(ids1).toContain(ids.sem);
+    expect(ids1).not.toContain(ids.rec);
+  });
+
+  test("중복 확인 경로(searchSimilarTickets)는 거리 기준이 없어 먼 벡터도 후보로 남는다", async () => {
+    const all = idsOf(await searchSimilarTickets(db, projectId, q, undefined, 10, client));
+    expect(all).toContain(ids.sem);
+    expect(all).toContain(ids.rec);
   });
 });

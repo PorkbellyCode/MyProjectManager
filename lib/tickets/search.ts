@@ -74,15 +74,25 @@ async function trigramBranch(db: Db, scope: SQL, q: string): Promise<Ranked> {
   });
 }
 
-/** vector 갈래: 질의 임베딩과 같은 model·차원의 티켓 임베딩만 코사인 거리로 비교한다. */
-async function vectorBranch(db: Db, scope: SQL, model: string, vec: number[]): Promise<Ranked> {
+/**
+ * vector 갈래: 질의 임베딩과 같은 model·차원의 티켓 임베딩만 코사인 거리로 비교한다.
+ * `maxDistance`가 있으면 그보다 가까운(`<`) 것만 낸다. 없으면 거리와 상관없이 가까운 순 20개.
+ */
+async function vectorBranch(db: Db, scope: SQL, model: string, vec: number[], maxDistance?: number): Promise<Ranked> {
   if (vec.length === 0) return [];
   const dist = sql`${ticketEmbeddings.embedding} <=> ${`[${vec.join(",")}]`}::vector`;
   return db
     .select({ id: tickets.id, updatedAt: tickets.updatedAt })
     .from(ticketEmbeddings)
     .innerJoin(tickets, eq(tickets.id, ticketEmbeddings.ticketId))
-    .where(and(scope, eq(ticketEmbeddings.model, model), eq(ticketEmbeddings.dim, vec.length)))
+    .where(
+      and(
+        scope,
+        eq(ticketEmbeddings.model, model),
+        eq(ticketEmbeddings.dim, vec.length),
+        maxDistance === undefined ? undefined : sql`${dist} < ${maxDistance}`,
+      ),
+    )
     .orderBy(sql`${dist} asc`, sql`${tickets.updatedAt} desc`, tickets.id)
     .limit(BRANCH_LIMIT);
 }
@@ -112,16 +122,18 @@ function fuse(lists: [MatchedBy, Ranked][]): HybridHit[] {
  * 하이브리드 검색의 공통 부분: keyword·trigram·vector 세 갈래를 돌려 RRF로 합친다.
  * `scope`는 `tickets` 열에 대한 조건(프로젝트·공개 범위·자기 제외 등)으로, 세 갈래 모두에 똑같이 붙는다.
  * 검색 서비스가 실패해도(null) keyword(공백 분리)·trigram 결과는 나온다.
+ * `maxDistance`: vector 갈래의 코사인 거리 상한. 기본(undefined)은 상한 없음 — 중복 확인은 후보를 넓게 받아 에이전트가 판정한다.
+ * 사람이 바로 보는 목록(명령 팔레트)은 상한을 줘서 상관없는 가까운 20개가 섞이지 않게 한다.
  */
 export async function hybridTicketSearch(
   db: Db,
   scope: SQL,
   query: string,
-  opts: { client: SearchClient; limit: number; useVector?: boolean },
+  opts: { client: SearchClient; limit: number; useVector?: boolean; maxDistance?: number },
 ): Promise<HybridHit[]> {
   const q = query.trim().slice(0, MAX_TEXT_CHARS);
   if (!q) return [];
-  const { client, limit, useVector = true } = opts;
+  const { client, limit, useVector = true, maxDistance } = opts;
 
   const keyword = (async () => {
     const analyzed = (await client.analyze([q]))?.[0];
@@ -132,7 +144,7 @@ export async function hybridTicketSearch(
     if (!useVector) return [];
     const emb = await client.embed([q], "query");
     const vec = emb?.vectors[0];
-    return emb && vec ? vectorBranch(db, scope, emb.model, vec) : [];
+    return emb && vec ? vectorBranch(db, scope, emb.model, vec, maxDistance) : [];
   })();
 
   const [k, t, v] = await Promise.all([keyword, trigram, vector]);
