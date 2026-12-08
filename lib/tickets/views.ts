@@ -44,6 +44,8 @@ export const statusOptions = (view: TicketView): readonly TicketStatus[] => (vie
 /** 그룹 필터 특수 값: 내 그룹, 미배정(그룹·담당자 모두 없음). 그 밖의 값은 그룹 id. */
 export const GROUP_MINE = "mine";
 export const GROUP_NONE = "none";
+/** 담당자 필터 특수 값: 담당자 없음(그룹 큐에 있는 티켓 포함). 그 밖의 값은 사람 id. */
+export const ASSIGNEE_NONE = "none";
 
 export const listParsers = {
   view: parseAsStringLiteral(VIEWS),

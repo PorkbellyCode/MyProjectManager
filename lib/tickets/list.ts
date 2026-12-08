@@ -8,7 +8,7 @@ import { ForbiddenError } from "@/lib/access";
 import { getActorCtx } from "./service";
 import type { ActorCtx } from "./state-machine";
 import { loadDirectory, type TargetOptions } from "./detail";
-import { AI_STATUSES, defaultView, GROUP_MINE, GROUP_NONE, LIST_CAP, viewsFor, type TicketBadge, type TicketView } from "./views";
+import { AI_STATUSES, ASSIGNEE_NONE, defaultView, GROUP_MINE, GROUP_NONE, LIST_CAP, viewsFor, type TicketBadge, type TicketView } from "./views";
 import { submittedOnly, visibleTo } from "./visibility";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,6 +58,7 @@ export type ListInput = {
   status?: readonly TicketStatus[];
   /** 그룹 id, "mine"(내 그룹), "none"(미배정). 여러 개면 OR. */
   group?: readonly string[];
+  /** 사람 id 또는 "none"(담당자 없음, 그룹 큐 포함). */
   assignee?: string | null;
   requester?: string | null;
 };
@@ -126,7 +127,7 @@ export async function listTickets(db: Db, input: ListInput): Promise<TicketList>
     urgency.length ? inArray(tickets.urgency, urgency) : undefined,
     status.length ? inArray(tickets.status, status) : undefined,
     groupWhere(input.group ?? [], actor),
-    input.assignee ? eq(tickets.assigneeId, input.assignee) : undefined,
+    input.assignee === ASSIGNEE_NONE ? isNull(tickets.assigneeId) : input.assignee ? eq(tickets.assigneeId, input.assignee) : undefined,
     input.requester ? eq(tickets.authorId, input.requester) : undefined,
   );
   // 탭 뱃지 개수는 필터와 상관없는 뷰 전체 개수다. 필터를 걸면 화면이 "N건 중 M건"으로 보여 준다.
