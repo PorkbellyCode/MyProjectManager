@@ -32,6 +32,7 @@ import {
   type ReviewDeps,
 } from "@/lib/review/pipeline";
 import { DEDUP_CRITERIA } from "@/lib/agents/dedup";
+import { ticketPrompt } from "@/lib/review/pipeline";
 import { NO_TARGET } from "@/lib/tickets/targets";
 
 vi.mock("next/server", () => ({ after: () => {}, connection: async () => {} }));
@@ -193,6 +194,55 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
     expect(await turns(t.id)).toHaveLength(0);
     const [job] = await pendingJobs();
     expect(job.payload).toEqual({ ticketId: t.id, stage: "interview", version: after.version });
+  });
+
+  describe("사전 후보", () => {
+    const capture = () => {
+      const calls: Parameters<Run>[0][] = [];
+      const run: Run = (async (opts: Parameters<Run>[0]) => {
+        calls.push(opts);
+        return { output: NONE_DEDUP, steps: [], usage: { inputTokens: 1, outputTokens: 1 }, traceId: null };
+      }) as Run;
+      return { calls, run };
+    };
+
+    test("미리 찾은 후보의 번호·제목·id·찾은 방식이 프롬프트에 들어가고, 검색은 제목+본문 앞 1,000자·자기 제외·5건으로 한다", async () => {
+      const origin = await submitted("결제 화면에서 오류가 나요");
+      const t = await reviewing("결제 오류");
+      const { calls, run } = capture();
+      const searchSimilar = vi.fn(async () => [
+        { id: origin.id, number: origin.number, title: origin.title, matchedBy: ["keyword", "vector"] },
+      ]) as unknown as NonNullable<ReviewDeps["searchSimilar"]>;
+      await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: run, searchSimilar });
+
+      expect(calls[0].prompt).toContain("## 먼저 찾아 둔 비슷한 티켓(같은 건인지는 기준대로 직접 확인)");
+      expect(calls[0].prompt).toContain(`- #${origin.number} ${origin.title} (id: ${origin.id}, 찾은 방식: keyword, vector)`);
+      const args = (searchSimilar as unknown as { mock: { calls: unknown[][] } }).mock.calls[0];
+      expect(args[1]).toBe(w.project.id);
+      expect(args[2]).toBe(`${t.title}\n${t.body}`.slice(0, 1000));
+      expect(args[3]).toBe(t.id);
+      expect(args[4]).toBe(5);
+    });
+
+    test("후보가 0개면 프롬프트가 기존과 같다", async () => {
+      const t = await reviewing("결제 오류");
+      const { calls, run } = capture();
+      await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: run, searchSimilar: async () => [] });
+      expect(calls[0].prompt).toBe(ticketPrompt(t));
+    });
+
+    test("사전 후보 검색이 던져도 단계는 진행된다", async () => {
+      const t = await reviewing("결제 오류");
+      const { calls, run } = capture();
+      await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, {
+        runRoleAgent: run,
+        searchSimilar: async () => {
+          throw new Error("db down");
+        },
+      });
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      expect(calls[0].prompt).toBe(ticketPrompt(t));
+    });
   });
 
   test("중복 후보 카드: differences가 턴 payload에 남고, 프롬프트에 판단 기준이 들어간다", async () => {

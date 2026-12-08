@@ -7,7 +7,7 @@ import type { ReviewTurnKind } from "@/lib/db/schema/review";
 import type { ReviewStage, WithdrawKind } from "@/lib/db/schema/tickets";
 import { getActiveProfile, type AgentProfile, type AgentRole } from "@/lib/agents/profiles";
 import { buildTools } from "@/lib/agents/tools";
-import { dedupSchema, dedupSystem } from "@/lib/agents/dedup";
+import { dedupPrompt, dedupSchema, dedupSystem } from "@/lib/agents/dedup";
 import { resolveSchema, resolveSystem } from "@/lib/agents/resolve";
 import {
   assignQuestionIds,
@@ -26,6 +26,7 @@ import { getAiReadiness, requireAiReady } from "@/lib/ai/readiness";
 import { classifyAiError } from "@/lib/ai/errors";
 import { addComment } from "@/lib/comments/service";
 import { enqueue, kickJobs } from "@/lib/jobs/queue";
+import { searchSimilarTickets } from "@/lib/tickets/search";
 import { loadEvidenceCtx, normalizeDedup, normalizeResolve } from "@/lib/review/normalize";
 import {
   getRequiredFields,
@@ -70,6 +71,8 @@ export type ReviewDeps = {
   timeoutMs?: number;
   /** 테스트용 주입. */
   loadEvidenceCtx?: typeof loadEvidenceCtx;
+  /** 테스트용 주입: 중복 확인 전에 미리 찾는 비슷한 티켓 검색. */
+  searchSimilar?: typeof searchSimilarTickets;
 };
 
 /** 늦게 끝난 작업: 그 사이 티켓이 바뀌었다. */
@@ -304,9 +307,27 @@ async function recordFailure(db: Db, job: { ticketId: string; version: number },
   }
 }
 
+/** 사전 후보 검색에 쓰는 질의 길이(제목+본문 앞부분). */
+const PRE_CANDIDATE_QUERY_CHARS = 1000;
+const PRE_CANDIDATE_LIMIT = 5;
+
+/**
+ * 중복 확인 전에 비슷한 티켓을 미리 찾아 둔다. 트랜잭션 밖에서 실행하며,
+ * 실패해도 중복 확인 단계가 막히지 않도록 빈 배열로 넘어간다(에이전트가 searchTickets로 직접 찾는다).
+ */
+async function findPreCandidates(db: Db, t: Ticket, deps: ReviewDeps) {
+  try {
+    const search = deps.searchSimilar ?? searchSimilarTickets;
+    return await search(db, t.projectId, `${t.title}\n${t.body}`.slice(0, PRE_CANDIDATE_QUERY_CHARS), t.id, PRE_CANDIDATE_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
 /** 중복 후보를 찾는다(요청자에게 보여 줄 카드 내용까지). 상태는 건드리지 않는다. */
 export async function checkDuplicates(db: Db, t: Ticket, profile: AgentProfile, deps: ReviewDeps) {
-  const res = await invoke(db, t, profile, dedupSystem(profile.instructions), dedupSchema, deps);
+  const pre = await findPreCandidates(db, t, deps);
+  const res = await invoke(db, t, profile, dedupSystem(profile.instructions), dedupSchema, deps, dedupPrompt(ticketPrompt(t), pre));
   const ctx = await (deps.loadEvidenceCtx ?? loadEvidenceCtx)(db, t.projectId);
   const normalized = normalizeDedup(res.parsed, ctx, t.id);
   const differences = new Map(res.parsed.candidates.map((c) => [c.ticketId, c.differences]));

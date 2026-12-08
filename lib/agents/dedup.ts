@@ -24,3 +24,15 @@ export type DedupOutput = z.infer<typeof dedupSchema>;
 
 export const dedupSystem = (instructions: string) =>
   `${instructions}\n\n# 이번 작업: 중복 확인\n검토 중인 티켓과 같은 건인 이미 제출된 티켓이 있는지 찾습니다. searchTickets로 검색하세요.\n\n${DEDUP_CRITERIA}`;
+
+export type DedupPreCandidate = { id: string; number: number; title: string; matchedBy: string[] };
+
+/**
+ * 티켓 프롬프트 뒤에 미리 찾아 둔 비슷한 티켓 목록을 붙인다. 후보가 없으면 원래 프롬프트 그대로.
+ * 목록은 힌트일 뿐이라 같은 건인지는 DEDUP_CRITERIA대로 에이전트가 직접 확인해야 한다.
+ */
+export const dedupPrompt = (ticketPromptText: string, candidates: DedupPreCandidate[]): string => {
+  if (candidates.length === 0) return ticketPromptText;
+  const lines = candidates.map((c) => `- #${c.number} ${c.title} (id: ${c.id}, 찾은 방식: ${c.matchedBy.join(", ")})`);
+  return `${ticketPromptText}\n\n## 먼저 찾아 둔 비슷한 티켓(같은 건인지는 기준대로 직접 확인)\n${lines.join("\n")}`;
+};
