@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { ensureDefaultProfiles, getActiveProfile, saveProfileVersion } from "@/lib/agents/profiles";
 import { addMember, enableAi, makeProject, signUp } from "../helpers/world";
@@ -102,7 +102,8 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
   const judgments = (id: string) => db.select().from(aiJudgments).where(eq(aiJudgments.ticketId, id)).orderBy(asc(aiJudgments.createdAt));
   const turns = (id: string) => db.select().from(ticketReviewTurns).where(eq(ticketReviewTurns.ticketId, id)).orderBy(asc(ticketReviewTurns.createdAt));
   const lastTurn = async (id: string) => (await turns(id)).at(-1)!;
-  const pendingJobs = () => db.select().from(jobs).where(eq(jobs.status, "pending")).orderBy(asc(jobs.createdAt));
+  // 검색 색인 작업(ticket.index)은 이 시험의 관심사가 아니라 뺀다.
+  const pendingJobs = () => db.select().from(jobs).where(and(eq(jobs.status, "pending"), ne(jobs.kind, "ticket.index"))).orderBy(asc(jobs.createdAt));
 
   beforeAll(async () => {
     ({ db, close } = await createTestDb());

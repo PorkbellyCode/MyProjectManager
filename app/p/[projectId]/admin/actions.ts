@@ -15,6 +15,7 @@ import { setPermission } from "@/lib/permissions";
 import { InvalidTargetError } from "@/lib/tickets/targets";
 import type { MemberRole } from "@/lib/auth-roles";
 import { isUuid } from "@/lib/tickets/detail";
+import { reindexProject } from "@/lib/search/index-ticket";
 import { kickJobs } from "@/lib/jobs/queue";
 import { AiKeyRuleError, deleteAiKey, saveAiKey, type AiKeySummary } from "@/lib/ai/keys";
 import {
@@ -250,6 +251,21 @@ export async function saveAgentProfileAction(projectId: string, input: unknown):
     const d = parse(saveProfileSchema, input);
     await updateAgentProfile(db, { projectId, role: d.role, instructions: d.instructions, modelId: d.modelId, editorId: lead.userId });
   });
+}
+
+// ---------- 검색 ----------
+/** 비슷한 티켓 검색 색인을 모두 다시 만든다(리드만). 큐에 넣은 티켓 수를 돌려준다. */
+export async function reindexSearchAction(projectId: string): Promise<DataResult<{ count: number }>> {
+  let count: number;
+  try {
+    await actorFor(projectId, ADMIN_ACTION_NEED.reindexSearch);
+    count = await reindexProject(db, projectId);
+  } catch (e) {
+    return fail(e);
+  }
+  kickJobs();
+  refresh();
+  return { ok: true, data: { count } };
 }
 
 // ---------- 레포 ----------

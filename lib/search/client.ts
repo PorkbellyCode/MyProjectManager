@@ -6,6 +6,11 @@ import { env } from "@/lib/env";
  * 부르는 쪽은 `null`이면 형태소·임베딩 없이 DB만으로 검색한다.
  */
 export type SearchClient = {
+  /**
+   * 서비스 설정(URL·토큰)이 있는가. `false`면 요청 없이 항상 `null`을 주는 no-op 클라이언트다.
+   * 색인 작업이 "설정 안 함"(재시도해도 소용없음)과 "설정했는데 실패"(재시도 대상)를 가르는 데 쓴다. 없으면(`undefined`) 켜진 것으로 본다.
+   */
+  readonly enabled?: boolean;
   analyze(texts: string[]): Promise<string[][] | null>;
   embed(texts: string[], kind: "query" | "passage"): Promise<{ model: string; vectors: number[][] } | null>;
 };
@@ -38,7 +43,7 @@ export function createSearchClient(opts: SearchClientOptions = {}): SearchClient
   const doFetch = opts.fetch ?? globalThis.fetch;
 
   if (!url || !token) {
-    return { analyze: async () => null, embed: async () => null };
+    return { enabled: false, analyze: async () => null, embed: async () => null };
   }
   const base = url.replace(/\/+$/, "");
 
@@ -69,6 +74,7 @@ export function createSearchClient(opts: SearchClientOptions = {}): SearchClient
   const clip = (texts: string[]) => texts.map((t) => t.slice(0, MAX_TEXT_CHARS));
 
   return {
+    enabled: true,
     async analyze(texts) {
       const data = await post("/analyze", { texts: clip(texts) });
       if (data === null) return null;
@@ -95,6 +101,9 @@ export function createSearchClient(opts: SearchClientOptions = {}): SearchClient
 let cachedDefault: SearchClient | undefined;
 /** 환경 변수로 만든 기본 클라이언트(검색용 2초 타임아웃). 처음 쓸 때 만든다. */
 export const defaultSearchClient: SearchClient = {
+  get enabled() {
+    return (cachedDefault ??= createSearchClient()).enabled;
+  },
   analyze: (texts) => (cachedDefault ??= createSearchClient()).analyze(texts),
   embed: (texts, kind) => (cachedDefault ??= createSearchClient()).embed(texts, kind),
 };

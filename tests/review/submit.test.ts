@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { seedAnsweredInterview } from "../helpers/interview";
 import { ensureDefaultProfiles } from "@/lib/agents/profiles";
@@ -73,7 +73,8 @@ describe("제출, 정리본, 바로 제출 (PGlite)", () => {
       .orderBy(asc(ticketEvents.createdAt));
   const turns = (id: string) => db.select().from(ticketReviewTurns).where(eq(ticketReviewTurns.ticketId, id)).orderBy(asc(ticketReviewTurns.createdAt));
   const judgments = (id: string) => db.select().from(aiJudgments).where(eq(aiJudgments.ticketId, id)).orderBy(asc(aiJudgments.createdAt));
-  const pendingJobs = () => db.select().from(jobs).where(eq(jobs.status, "pending")).orderBy(asc(jobs.createdAt));
+  // 검색 색인 작업(ticket.index)은 이 시험의 관심사가 아니라 뺀다.
+  const pendingJobs = () => db.select().from(jobs).where(and(eq(jobs.status, "pending"), ne(jobs.kind, "ticket.index"))).orderBy(asc(jobs.createdAt));
   const summaryOf = async (id: string) => (await db.select().from(ticketSummaries).where(eq(ticketSummaries.ticketId, id)))[0];
 
   const draft = (over: Partial<Parameters<typeof createDraft>[1]> = {}) =>

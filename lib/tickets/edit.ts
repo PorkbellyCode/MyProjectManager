@@ -5,6 +5,7 @@ import { ticketEvents, tickets } from "@/lib/db/schema";
 import type { Category, Urgency } from "@/lib/db/schema";
 import { emitNotifications } from "@/lib/notifications/emit";
 import { ConflictError, TicketNotFoundError, type Ticket } from "./service";
+import { enqueueIndex } from "@/lib/search/index-ticket";
 import { placeByTarget } from "./state-machine";
 import { targetOf, validateTarget, type Target } from "./targets";
 
@@ -105,6 +106,8 @@ export async function editTicket(
       .returning();
     if (!updated) throw new ConflictError("다른 사람이 먼저 바꿨어요. 새로고침해 주세요.");
 
+    // 제목·본문이 바뀌면 색인을 다시 만든다(이 함수는 제출된 티켓만 고치므로 초안은 해당 없음).
+    if (set.title !== undefined || set.body !== undefined) await enqueueIndex(tx, cur.id);
     if (contentChanged) {
       const [event] = await tx
         .insert(ticketEvents)
