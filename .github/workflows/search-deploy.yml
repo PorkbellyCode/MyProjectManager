@@ -26,9 +26,14 @@ jobs:
 
       - uses: superfly/flyctl-actions/setup-flyctl@master
 
-      # FLY_API_TOKEN은 조직 토큰이라 앱 생성까지 할 수 있다
+      # FLY_API_TOKEN은 조직 토큰이라 앱 생성까지 할 수 있다.
+      # 첫 배포가 실패한 뒤 다시 돌려도 막히지 않게: 만들기는 실패해도(이미 있음) 넘어가고,
+      # 그다음 내 앱 목록에 mpm-search가 있는지로 확인한다(이름을 남이 쓰고 있으면 여기서 멈춘다).
       - name: 앱이 없으면 만든다
-        run: flyctl status --app mpm-search || flyctl apps create mpm-search --org personal
+        run: |
+          flyctl apps create mpm-search --org personal || echo "앱 만들기 건너뜀(이미 있을 수 있음)"
+          flyctl apps list --json | jq -e 'any(.[]; (.Name // .name) == "mpm-search")' > /dev/null \
+            || { echo "::error::mpm-search 앱을 만들 수도, 찾을 수도 없어요(이름이 이미 다른 곳에서 쓰이는지 확인)"; exit 1; }
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
@@ -39,7 +44,8 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           SEARCH_SERVICE_TOKEN: ${{ secrets.SEARCH_SERVICE_TOKEN }}
 
+      # --ha=false: 첫 배포에서도 머신을 1대만 만든다(기본은 2대)
       - name: 배포
-        run: flyctl deploy --remote-only
+        run: flyctl deploy --remote-only --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

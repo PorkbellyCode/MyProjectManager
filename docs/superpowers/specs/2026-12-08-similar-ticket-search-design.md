@@ -55,14 +55,14 @@ Next.js(Vercel) ──HTTPS+공유 비밀키──▶ mpm-search (FastAPI, Fly.i
 - **Free 플랜 안에서 운영한다(형준 결정).** Free 플랜은 매달 $5 사용량을 포함하고, 넘으면 꺼지지 않고 Pay As You Go로 넘어가 과금된다(2026-11-23 Fly 공지). 그래서 넘지 않게 설계하고 결제 알림을 건다.
 - 앱 하나, 지역 `nrt`(도쿄), shared-cpu-1x, 머신 1대. 메모리는 **1GB**. Task 3 측정에서 Kiwi + 양자화 e5-small + FastAPI의 최대 RSS가 약 870MB라 512MB에는 들어가지 않는다(`services/search/eval/RESULTS.md`).
 - `auto_stop_machines`/`auto_start_machines`, 최소 0대. 요청이 없으면 꺼져 있어 사용량이 거의 안 나간다. 대신 깨어날 때 첫 요청이 수 초 걸린다 → Next.js 쪽 2초 타임아웃에 걸리면 대체 경로로 찾고, 색인 작업은 재시도로 채워진다.
-- 시연 날만 최소 1대로 올리는 방법(`fly scale count` / `min_machines_running`)을 README에 적는다.
+- 시연 날만 최소 1대로 올리는 방법(`services/search/fly.toml`의 `min_machines_running`을 `1`로 바꾸는 PR → 자동 배포)을 README에 적는다. 터미널 명령은 쓰지 않는다.
 - `/health` 헬스체크. 비밀키는 `fly secrets`.
 - GitHub 시크릿(`FLY_API_TOKEN`, `SEARCH_SERVICE_TOKEN`)은 저장소 전체가 아니라 Environment `production`에 둔다. 배포 잡이 `environment: production`을 선언한다.
-- 배포: 형준 계정에서 `fly deploy`(첫 배포·시크릿 설정은 형준이 직접, 명령은 README에).
+- 배포: GitHub Actions `search-deploy` 워크플로가 한다(main에 `services/search/**`가 바뀌면 자동, 또는 Actions 화면의 Run workflow). 앱 만들기·시크릿 설정·`flyctl deploy --ha=false`(머신 1대)까지 워크플로 안에서 하므로 형준은 웹 화면만 쓴다(순서는 `services/search/README.md`).
 
 ## 7. Next.js 쪽
 ### 7-1. 저장
-- `tickets`에 `search_tokens text`(형태소 토큰을 공백으로 이은 것) 추가. 기존 `search_vector`는 `to_tsvector('simple', coalesce(search_tokens, title||' '||body))`로 바꾼다 — 토큰이 없으면 지금처럼 동작.
+- `tickets`에 `search_tokens text`(형태소 토큰을 공백으로 이은 것) 추가. 기존 `search_vector`는 `to_tsvector('simple', title||' '||body||' '||coalesce(nullif(search_tokens,''),''))`로 바꾼다 — 원문 어절과 형태소를 둘 다 담아, 서비스가 꺼져 공백으로 나눈 질의(`날짜가`)도 색인된 티켓에 맞는다(최종 리뷰 I2).
 - 새 테이블 `ticket_embeddings(ticket_id pk fk cascade, project_id, model, dim, embedding vector, content_hash, updated_at)`. 비교는 같은 `model`끼리만. 차원이 모델마다 다를 수 있어 `vector`(차원 없음) + 모델별 부분 인덱스는 쓰지 않는다(프로젝트당 티켓 수가 작아 순차 비교로 충분 — 수천 건까지).
 - 확장: `vector`, `pg_trgm`(Neon 지원). 테스트 PGlite는 `pg_trgm` 내장, `@electric-sql/pglite-pgvector` 추가.
 
