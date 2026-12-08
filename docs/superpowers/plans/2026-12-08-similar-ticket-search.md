@@ -163,6 +163,21 @@
 - [ ] **Step 1:** e2e — 리드가 누르면 결과 문구, 개발자는 버튼 없음.
 - [ ] **Step 2: 커밋** `feat(admin): 검색 색인 다시 만들기`
 
+### Task 9b: 상단 메뉴 검색(명령 팔레트)에 같은 검색 쓰기 (형준 결정, 2026-12-08)
+
+**Files:** Modify `lib/tickets/list.ts`(`searchTickets`), `components/app-shell/command-palette.tsx`(필요하면 디바운스), Test `tests/tickets/list.test.ts` 또는 `tests/tickets/palette-search.test.ts`
+
+**Interfaces:** Consumes Task 6 하이브리드 검색(같은 갈래·RRF를 쓰되 보이는 범위는 `visibleTo(userId)` 유지 — 남의 draft 제외, 본인 draft 포함).
+- `#12`·`12` 번호 검색은 지금처럼 먼저.
+- 제목에 질의가 그대로 들어 있는 티켓이 맨 위(지금 정렬 유지), 그 아래 하이브리드 순위.
+- 임베딩 갈래는 질의가 **4글자 이상**일 때만. 형태소·글자 유사도는 항상.
+- 서비스가 느리면(2초) 글자 검색 결과만. 팔레트 입력 디바운스 250ms(이미 있으면 유지).
+- 반환 타입 `TicketHit` 그대로(화면 변경 최소).
+
+- [ ] **Step 1: 실패하는 테스트** — "날짜가"로 "날짜를 고정하면…" 티켓이 나온다; "녹음버튼"으로 "녹음 버튼…"이 나온다; 3글자 질의에서는 가짜 client의 embed가 호출되지 않고 4글자에서는 호출된다; 번호 검색·제목 포함 우선 정렬 유지; 남의 draft 안 나옴.
+- [ ] **Step 2→4:** FAIL → 구현 → PASS
+- [ ] **Step 5: 커밋** `feat(search): 상단 검색도 형태소·글자 유사도·임베딩으로`
+
 ### Task 10: 마무리
 - [ ] `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build:check`, 관련 e2e, `services/search`의 `uv run pytest` 모두 PASS.
 - [ ] 전체 브랜치 리뷰 → PR. PR 본문에 형준 할 일(README 순서)과 배포 후 실측 표(놓친 세 쌍·함정 티켓) 자리.
