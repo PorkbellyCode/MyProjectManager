@@ -12,7 +12,8 @@ export const RESIZABLE_COLUMNS: Record<string, { size: number; min: number }> = 
   category: { size: 96, min: 72 },
   urgency: { size: 96, min: 88 },
   status: { size: 120, min: 112 },
-  assignee: { size: 150, min: 96 },
+  group: { size: 120, min: 80 },
+  assignee: { size: 110, min: 88 },
 };
 export const MAX_COLUMN_WIDTH = 480;
 /** 제목 열이 이보다 좁아지면 표가 옆으로 스크롤된다. */

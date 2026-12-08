@@ -46,6 +46,7 @@ const columns = helper.columns([
   helper.accessor("category", { id: "category", header: "카테고리", ...sized("category") }),
   helper.accessor("urgency", { id: "urgency", header: "긴급도", ...sized("urgency") }),
   helper.accessor("status", { id: "status", header: "상태", ...sized("status") }),
+  helper.accessor("groupName", { id: "group", header: "담당 그룹", ...sized("group") }),
   helper.accessor("assigneeName", { id: "assignee", header: "담당자", ...sized("assignee") }),
 ]);
 
@@ -65,6 +66,7 @@ const COL_CLASS: Record<string, string> = {
   category: "hidden xl:table-cell",
   urgency: "whitespace-nowrap max-md:hidden",
   status: "whitespace-nowrap max-md:block max-md:w-auto max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end",
+  group: "hidden lg:table-cell",
   assignee: "max-md:hidden",
 };
 /** md 미만에서 표의 줄·칸을 카드 격자로 바꾸는 클래스. */
@@ -81,12 +83,12 @@ function Badge({ badge }: { badge: TicketBadge }) {
   return <span className={cn("inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium", BADGE_TONE[badge])}>{BADGE_LABEL[badge]}</span>;
 }
 
-/** 담당 칸: 첫 줄은 담당자 이름(없으면 흐린 "미배정"), 둘째 줄은 흐린 담당 그룹. */
+/** 담당자 칸: 이름(없으면 흐린 "미배정"). 담당 그룹 열이 숨는 lg 미만에서는 둘째 줄에 흐린 그룹 이름. */
 function AssigneeText({ r }: { r: TicketRow }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className={cn("truncate text-sm", !r.assigneeName && "text-faint")}>{r.assigneeName ?? "미배정"}</span>
-      {r.groupName && <span className="truncate text-xs text-faint">{r.assigneeName ? r.groupName : `${r.groupName} 그룹`}</span>}
+      {r.groupName && <span className="truncate text-xs text-faint lg:hidden">{r.groupName} 그룹</span>}
     </span>
   );
 }
@@ -143,6 +145,15 @@ function renderCell(id: string, r: TicketRow, projectId: string) {
       );
     case "status":
       return <StatusText status={r.status} className="text-sm" />;
+    case "group":
+      return r.groupName ? (
+        <span className="block truncate text-sm text-muted-text">{r.groupName}</span>
+      ) : (
+        <span className="text-sm text-faint">
+          <span aria-hidden>—</span>
+          <span className="sr-only">없음</span>
+        </span>
+      );
     case "assignee":
       return <AssigneeText r={r} />;
   }
@@ -168,11 +179,12 @@ export function TicketTable({ projectId, directory, hasMyGroups, view, views, co
     onColumnSizingChange: (updater) => columnWidthsStore.set(functionalUpdate(updater, columnWidthsStore.get())),
   });
   const resized = Object.keys(columnSizing).length > 0;
+  const sortHint = active === "mine" ? "할 일·확인 필요 먼저, 그다음 긴급도 높은 순·최근 변경 순" : "긴급도 높은 순, 같으면 최근 변경 순";
   // 표의 최소 폭 = 보이는 열 폭의 합 + 제목 최소 폭. 등록일은 lg, 카테고리는 xl부터 보이므로 화면 폭마다 따로 잰다. 넘치면 가로 스크롤.
   const sumOf = (hidden: string[]) =>
     TITLE_MIN_WIDTH + table.getAllLeafColumns().reduce((sum, c) => sum + (c.getCanResize() && !hidden.includes(c.id) ? c.getSize() : 0), 0);
   const minWidthVars = {
-    "--table-min-md": `${sumOf(["created", "category"])}px`,
+    "--table-min-md": `${sumOf(["created", "category", "group"])}px`,
     "--table-min-lg": `${sumOf(["category"])}px`,
     "--table-min-xl": `${sumOf([])}px`,
   } as React.CSSProperties;
@@ -281,12 +293,6 @@ export function TicketTable({ projectId, directory, hasMyGroups, view, views, co
             )}
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {rows.length > 1 && (
-              <p className="inline-flex items-center gap-1 text-faint">
-                <ArrowDown className="size-3" aria-hidden="true" />
-                {active === "mine" ? "할 일·확인 필요 먼저, 그다음 긴급도·최근 변경 순" : "긴급도 높은 순, 같으면 최근 변경 순"}
-              </p>
-            )}
             {resized && rows.length > 0 && (
               <button
                 type="button"
@@ -319,6 +325,7 @@ export function TicketTable({ projectId, directory, hasMyGroups, view, views, co
                         key={h.id}
                         scope="col"
                         aria-sort={h.column.id === "urgency" ? "descending" : undefined}
+                        title={h.column.id === "urgency" ? sortHint : undefined}
                         style={h.column.getCanResize() ? ({ "--col-w": `${h.getSize()}px` } as React.CSSProperties) : undefined}
                         className={cn(
                           "relative px-4 py-3 text-xs font-medium text-faint first:pl-6 last:pr-6",
