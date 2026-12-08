@@ -306,3 +306,37 @@ test("알림 화면: 최근 알림을 누르면 읽음 처리되고 배지가 �
   await page.waitForURL(new RegExp(`/tickets/${t.id}$`));
   await expect.poll(async () => Number((await badge.getAttribute("aria-label"))?.match(/\d+/)?.[0] ?? 0)).toBeLessThan(before);
 });
+
+test("⑦ 담당자 필터 미배정(그룹 큐 포함) + 담당 칸 표시, 열 너비 끌기는 새로고침 뒤에도 유지·초기화", async ({ page }) => {
+  const seed = readSeed();
+  const queued = await seedTicket({ title: "목록 칸이 겹쳐 보여요", target: { groupId: seed.groups.frontend.id, userId: null } });
+  await login(page, "lead");
+  await page.goto(list("all"));
+
+  // 담당자 필터: "미배정"으로 검색해도 나오고, 고르면 URL에 assignee=none
+  await page.getByRole("button", { name: "담당자", exact: true }).click();
+  await page.getByRole("combobox", { name: "담당자 찾기" }).fill("미배정");
+  await page.getByRole("option", { name: /미배정/ }).click();
+  await expect(page).toHaveURL(/assignee=none/);
+  await expect(page.getByRole("button", { name: "담당자: 미배정" })).toBeVisible();
+  const row = table(page).getByRole("row").filter({ hasText: queued.title });
+  await expect(row.getByRole("cell").last()).toContainText(`미배정${seed.groups.frontend.name} 그룹`);
+
+  // 등록일 열을 오른쪽으로 끌면 넓어지고, 새로고침 뒤에도 유지된다
+  const head = table(page).getByRole("columnheader", { name: "등록일" });
+  const before = (await head.boundingBox())!.width;
+  const handle = page.getByRole("separator", { name: "등록일 열 너비" });
+  const hb = (await handle.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 80, hb.y + hb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await head.boundingBox())!.width).toBeGreaterThan(before + 60);
+  await page.reload();
+  await expect.poll(async () => (await head.boundingBox())!.width).toBeGreaterThan(before + 60);
+
+  await page.getByRole("button", { name: "열 너비 초기화" }).click();
+  await expect.poll(async () => Math.round((await head.boundingBox())!.width)).toBe(Math.round(before));
+  await expect(page.getByRole("button", { name: "열 너비 초기화" })).toHaveCount(0);
+  await shot(page, "ticket-list-columns.png");
+});

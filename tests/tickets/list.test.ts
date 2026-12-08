@@ -139,6 +139,14 @@ describe("ticket list views (PGlite)", () => {
     expect(await titles(w.lead, "all", { group: ["not-a-uuid"] })).toEqual([]);
   });
 
+  test("필터: 담당자 없음(none)은 그룹 큐에 있는 티켓까지 담당자가 없는 티켓 모두", async () => {
+    expect(await titles(w.lead, "all", { assignee: "none" })).toEqual(["미배정", "백엔드 큐", "프론트 큐"].sort());
+    // 그룹과 같이 걸면 "그 그룹인데 아직 아무도 안 맡은 티켓"
+    expect(await titles(w.fe, "all", { assignee: "none", group: ["mine"] })).toEqual(["프론트 큐"]);
+    // 그룹 필터의 미배정(그룹도 담당자도 없음)은 그대로
+    expect(await titles(w.lead, "all", { assignee: "none", group: ["none"] })).toEqual(["미배정"]);
+  });
+
   test("행: 요청자 이름, 등록일, 담당자와 담당 그룹 이름", async () => {
     const rows = (await list(w.lead, { view: "all" })).rows;
     const byTitle = Object.fromEntries(rows.map((r) => [r.title, r]));

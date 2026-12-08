@@ -5,7 +5,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import type { TargetOptions } from "@/lib/tickets/detail";
-import { GROUP_MINE, GROUP_NONE } from "@/lib/tickets/views";
+import { ASSIGNEE_NONE, GROUP_MINE, GROUP_NONE } from "@/lib/tickets/views";
 import { cn } from "@/lib/utils";
 
 const TRIGGER =
@@ -79,20 +79,25 @@ export function GroupFilter({
   );
 }
 
-/** 사람 필터(하나만 선택). 담당자·요청자에 쓴다. 다시 고르면 풀린다. */
+/**
+ * 사람 필터(하나만 선택). 담당자·요청자에 쓴다. 다시 고르면 풀린다.
+ * noneOption(담당자 필터)이면 맨 위에 "미배정"(담당자가 없는 티켓, 그룹 큐 포함)이 있다. 그룹 필터의 "미배정"(그룹도 담당자도 없음)과 같이 걸 수 있다.
+ */
 export function PersonFilter({
   label,
   value,
   onChange,
   people,
+  noneOption = false,
 }: {
   label: string;
   value: string | null;
   onChange: (next: string | null) => void;
   people: TargetOptions["people"];
+  noneOption?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const name = value ? (people.find((p) => p.id === value)?.name ?? "알 수 없음") : null;
+  const name = !value ? null : noneOption && value === ASSIGNEE_NONE ? "미배정" : (people.find((p) => p.id === value)?.name ?? "알 수 없음");
   const pick = (id: string) => {
     onChange(id === value ? null : id);
     setOpen(false);
@@ -111,8 +116,20 @@ export function PersonFilter({
           <CommandInput placeholder={`${label} 찾기`} aria-label={`${label} 찾기`} />
           <CommandList>
             <CommandEmpty>찾는 사람이 없어요.</CommandEmpty>
+            {value && (
+              <CommandGroup>
+                <Item label="전체" sub="필터 풀기" selected={false} onSelect={() => pick(value)} />
+              </CommandGroup>
+            )}
+            {noneOption && (
+              <>
+                <CommandGroup>
+                  <Item label="미배정" sub="담당자가 없는 티켓, 그룹 큐 포함" selected={value === ASSIGNEE_NONE} onSelect={() => pick(ASSIGNEE_NONE)} />
+                </CommandGroup>
+                <CommandSeparator />
+              </>
+            )}
             <CommandGroup>
-              {value && <Item label="전체" sub="필터 풀기" selected={false} onSelect={() => pick(value)} />}
               {people.map((p) => (
                 <Item key={p.id} label={p.name} selected={value === p.id} onSelect={() => pick(p.id)} />
               ))}
