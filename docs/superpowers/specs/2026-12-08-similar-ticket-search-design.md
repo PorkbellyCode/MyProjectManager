@@ -52,8 +52,10 @@ Next.js(Vercel) ──HTTPS+공유 비밀키──▶ mpm-search (FastAPI, Fly.i
 - 테스트: pytest(형태소 결과, 접두어, 인증 실패 401, 상한 422).
 
 ## 6. Fly.io
-- 앱 하나, 지역 `nrt`(도쿄), shared-cpu 1x · 메모리 1GB(모델 로드 기준, 평가 후 조정).
-- `auto_stop_machines`/`auto_start_machines`, 최소 0대 → 비용 최소, 대신 깨어날 때 첫 요청 수 초. 시연 전에는 최소 1대로 바꿀 수 있게 문서화.
+- **Free 플랜 안에서 운영한다(형준 결정).** Free 플랜은 매달 $5 사용량을 포함하고, 넘으면 꺼지지 않고 Pay As You Go로 넘어가 과금된다(2026-11-23 Fly 공지). 그래서 넘지 않게 설계하고 결제 알림을 건다.
+- 앱 하나, 지역 `nrt`(도쿄), shared-cpu-1x, 머신 1대. 메모리는 **512MB 목표**(양자화한 ONNX 모델 + Kiwi). 평가에서 모자라면 1GB.
+- `auto_stop_machines`/`auto_start_machines`, 최소 0대. 요청이 없으면 꺼져 있어 사용량이 거의 안 나간다. 대신 깨어날 때 첫 요청이 수 초 걸린다 → Next.js 쪽 2초 타임아웃에 걸리면 대체 경로로 찾고, 색인 작업은 재시도로 채워진다.
+- 시연 날만 최소 1대로 올리는 방법(`fly scale count` / `min_machines_running`)을 README에 적는다.
 - `/health` 헬스체크. 비밀키는 `fly secrets`.
 - 배포: 형준 계정에서 `fly deploy`(첫 배포·시크릿 설정은 형준이 직접, 명령은 README에).
 
