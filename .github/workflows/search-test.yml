@@ -1,0 +1,37 @@
+name: search-test
+
+on:
+  pull_request:
+    paths:
+      - "services/search/**"
+      - ".github/workflows/search-test.yml"
+  push:
+    paths:
+      - "services/search/**"
+      - ".github/workflows/search-test.yml"
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/search
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/search/uv.lock
+
+      # 임베딩 모델(약 118MB)을 매번 받지 않도록 캐시
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/fastembed_cache
+          key: fastembed-${{ hashFiles('services/search/app/embed.py') }}
+
+      - run: uv sync --frozen
+
+      - run: uv run pytest
+        env:
+          FASTEMBED_CACHE_PATH: /tmp/fastembed_cache

@@ -1,0 +1,45 @@
+name: search-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/search/**"
+      - ".github/workflows/search-deploy.yml"
+  workflow_dispatch:
+
+# 배포가 겹치지 않게 한 번에 하나만 실행
+concurrency:
+  group: search-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # 시크릿(FLY_API_TOKEN, SEARCH_SERVICE_TOKEN)은 production 환경에 있다
+    environment: production
+    defaults:
+      run:
+        working-directory: services/search
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # FLY_API_TOKEN은 조직 토큰이라 앱 생성까지 할 수 있다
+      - name: 앱이 없으면 만든다
+        run: flyctl status --app mpm-search || flyctl apps create mpm-search --org personal
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      # --stage: 머신을 재시작하지 않고 다음 배포 때 적용
+      - name: 시크릿 설정
+        run: flyctl secrets set SEARCH_SERVICE_TOKEN="$SEARCH_SERVICE_TOKEN" --app mpm-search --stage
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          SEARCH_SERVICE_TOKEN: ${{ secrets.SEARCH_SERVICE_TOKEN }}
+
+      - name: 배포
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

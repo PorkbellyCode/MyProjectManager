@@ -53,10 +53,11 @@ Next.js(Vercel) ──HTTPS+공유 비밀키──▶ mpm-search (FastAPI, Fly.i
 
 ## 6. Fly.io
 - **Free 플랜 안에서 운영한다(형준 결정).** Free 플랜은 매달 $5 사용량을 포함하고, 넘으면 꺼지지 않고 Pay As You Go로 넘어가 과금된다(2026-11-23 Fly 공지). 그래서 넘지 않게 설계하고 결제 알림을 건다.
-- 앱 하나, 지역 `nrt`(도쿄), shared-cpu-1x, 머신 1대. 메모리는 **512MB 목표**(양자화한 ONNX 모델 + Kiwi). 평가에서 모자라면 1GB.
+- 앱 하나, 지역 `nrt`(도쿄), shared-cpu-1x, 머신 1대. 메모리는 **1GB**. Task 3 측정에서 Kiwi + 양자화 e5-small + FastAPI의 최대 RSS가 약 870MB라 512MB에는 들어가지 않는다(`services/search/eval/RESULTS.md`).
 - `auto_stop_machines`/`auto_start_machines`, 최소 0대. 요청이 없으면 꺼져 있어 사용량이 거의 안 나간다. 대신 깨어날 때 첫 요청이 수 초 걸린다 → Next.js 쪽 2초 타임아웃에 걸리면 대체 경로로 찾고, 색인 작업은 재시도로 채워진다.
 - 시연 날만 최소 1대로 올리는 방법(`fly scale count` / `min_machines_running`)을 README에 적는다.
 - `/health` 헬스체크. 비밀키는 `fly secrets`.
+- GitHub 시크릿(`FLY_API_TOKEN`, `SEARCH_SERVICE_TOKEN`)은 저장소 전체가 아니라 Environment `production`에 둔다. 배포 잡이 `environment: production`을 선언한다.
 - 배포: 형준 계정에서 `fly deploy`(첫 배포·시크릿 설정은 형준이 직접, 명령은 README에).
 
 ## 7. Next.js 쪽
