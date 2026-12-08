@@ -5,8 +5,9 @@ from kiwipiepy import Kiwi
 # 유지할 품사: 일반/고유/의존명사, 수사, 동사·형용사 어간, 외국어, 숫자, 어근
 KEEP_TAGS = {"NNG", "NNP", "NNB", "NR", "VV", "VA", "SL", "SN", "XR"}
 
-# Kiwi 인스턴스는 모듈 import 시 1회만 생성한다 (모델 로딩 비용이 큼)
-_kiwi = Kiwi()
+# Kiwi 인스턴스는 모듈 import 시 1회만 생성한다 (모델 로딩 비용이 큼).
+# 다어절 사전(multi.dict)을 빼면 RSS가 약 510MB → 330MB로 준다. 평가 결과는 같다(eval/RESULTS.md).
+_kiwi = Kiwi(load_multi_dict=False)
 
 
 def tokenize(text: str) -> list[str]:

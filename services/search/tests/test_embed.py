@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from app.embed import is_e5, prefixed
+from app.embed import CUSTOM_MODELS, DEFAULT_MODEL, is_e5, prefixed
 
 
 def _cos(a, b):
@@ -92,3 +92,15 @@ def test_health_reports_active_model(client, embedded):
 def test_embed_boundary_ok(client, auth):
     r = client.post("/embed", json={"texts": ["a" * 8000] * 32, "kind": "passage"}, headers=auth)
     assert r.status_code == 200 and len(r.json()["vectors"]) == 32
+
+
+def test_default_model_is_registered_e5():
+    # 기본 모델은 fastembed 기본 목록에 없어 직접 등록하는 int8 e5-small이다
+    assert DEFAULT_MODEL in CUSTOM_MODELS
+    assert is_e5(DEFAULT_MODEL)
+    assert prefixed("x", "query", DEFAULT_MODEL) == "query: x"
+
+
+def test_embed_dim_matches_registry(embedded):
+    if embedded["model"] in CUSTOM_MODELS:
+        assert embedded["dim"] == CUSTOM_MODELS[embedded["model"]][1]
