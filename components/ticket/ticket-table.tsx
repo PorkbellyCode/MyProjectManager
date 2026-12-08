@@ -72,17 +72,20 @@ function Badge({ badge }: { badge: TicketBadge }) {
   return <span className={cn("inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium", BADGE_TONE[badge])}>{BADGE_LABEL[badge]}</span>;
 }
 
-/** 담당 칸: 사람이 있으면 이름 + 흐린 그룹, 없으면 흐린 그룹 이름 또는 "미배정". */
+/** 담당 칸: 첫 줄은 담당자 이름(없으면 흐린 "미배정"), 둘째 줄은 흐린 담당 그룹. */
 function AssigneeText({ r }: { r: TicketRow }) {
-  if (r.assigneeName) {
-    return (
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-sm">{r.assigneeName}</span>
-        {r.groupName && <span className="truncate text-xs text-faint">{r.groupName}</span>}
-      </span>
-    );
-  }
-  return <span className="truncate text-sm text-faint">{r.groupName ? `${r.groupName} 그룹` : "미배정"}</span>;
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className={cn("truncate text-sm", !r.assigneeName && "text-faint")}>{r.assigneeName ?? "미배정"}</span>
+      {r.groupName && <span className="truncate text-xs text-faint">{r.assigneeName ? r.groupName : `${r.groupName} 그룹`}</span>}
+    </span>
+  );
+}
+
+/** 모바일 요약 줄의 담당: "프론트", "프론트 그룹 · 미배정", "미배정". */
+function assigneeSummary(r: TicketRow): string {
+  if (r.assigneeName) return r.assigneeName;
+  return r.groupName ? `${r.groupName} 그룹 · 미배정` : "미배정";
 }
 
 function renderCell(id: string, r: TicketRow, projectId: string) {
@@ -110,7 +113,7 @@ function renderCell(id: string, r: TicketRow, projectId: string) {
             <span>{formatStamp(r.createdAt)}</span>
             <span>
               <span className="sr-only">담당 </span>
-              {r.assigneeName ?? (r.groupName ? `${r.groupName} 그룹` : "미배정")}
+              {assigneeSummary(r)}
             </span>
           </span>
           <span className="hidden text-xs text-muted-text md:max-xl:inline">{CATEGORY_LABEL[r.category]}</span>
@@ -217,7 +220,7 @@ export function TicketTable({ projectId, directory, hasMyGroups, view, views, co
           />
           <div role="group" aria-label="그룹·사람 필터" className="flex flex-wrap items-center gap-1.5">
             <GroupFilter value={params.group} onChange={(g) => void setParams({ group: g.length ? g : null })} groups={directory.groups} hasMyGroups={hasMyGroups} />
-            <PersonFilter label="담당자" value={params.assignee} onChange={(id) => void setParams({ assignee: id })} people={directory.people.filter((p) => p.role !== "requester")} />
+            <PersonFilter label="담당자" noneOption value={params.assignee} onChange={(id) => void setParams({ assignee: id })} people={directory.people.filter((p) => p.role !== "requester")} />
             <PersonFilter label="요청자" value={params.requester} onChange={(id) => void setParams({ requester: id })} people={directory.people} />
           </div>
           {filtered && (
