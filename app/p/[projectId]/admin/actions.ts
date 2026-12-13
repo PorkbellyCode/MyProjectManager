@@ -255,17 +255,17 @@ export async function saveAgentProfileAction(projectId: string, input: unknown):
 
 // ---------- 검색 ----------
 /** 비슷한 티켓 검색 색인을 모두 다시 만든다(리드만). 큐에 넣은 티켓 수를 돌려준다. */
-export async function reindexSearchAction(projectId: string): Promise<DataResult<{ count: number }>> {
-  let count: number;
+export async function reindexSearchAction(projectId: string): Promise<DataResult<{ queued: number; alreadyQueued: number }>> {
+  let result: { queued: number; alreadyQueued: number };
   try {
     await actorFor(projectId, ADMIN_ACTION_NEED.reindexSearch);
-    count = await reindexProject(db, projectId);
+    result = await reindexProject(db, projectId);
   } catch (e) {
     return fail(e);
   }
   kickJobs();
   refresh();
-  return { ok: true, data: { count } };
+  return { ok: true, data: result };
 }
 
 // ---------- 레포 ----------

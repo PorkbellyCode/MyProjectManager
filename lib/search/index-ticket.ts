@@ -96,7 +96,8 @@ export const enqueueIndex = (tx: Db, ticketId: string, force?: boolean) =>
  * - 이미 대기·실행 중인 색인 작업이 있는 티켓은 새로 넣지 않는다(두 번 눌러도 겹치지 않음).
  *   그중 대기 중인 작업은 force로 바꿔 모델이 바뀐 뒤에도 다시 만들게 한다.
  */
-export async function reindexProject(db: Db, projectId: string): Promise<number> {
+/** 제출된 티켓마다 force 색인 작업을 넣는다. queued = 새로 넣은 수, alreadyQueued = 이미 대기·실행 중이라 건너뛴 수. */
+export async function reindexProject(db: Db, projectId: string): Promise<{ queued: number; alreadyQueued: number }> {
   const inProject = and(eq(tickets.projectId, projectId), submittedOnly());
   const ticketIdOf = sql`(${jobs.payload} ->> 'ticketId')`;
   const openIndexJob = and(eq(jobs.kind, "ticket.index"), inArray(jobs.status, ["pending", "running"]));
@@ -136,6 +137,7 @@ export async function reindexProject(db: Db, projectId: string): Promise<number>
           ),
       )
       .returning({ id: jobs.id });
-    return inserted.length;
+    const [{ total }] = await tx.select({ total: sql<number>`count(*)::int` }).from(tickets).where(inProject);
+    return { queued: inserted.length, alreadyQueued: total - inserted.length };
   });
 }

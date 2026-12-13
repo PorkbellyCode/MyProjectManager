@@ -95,12 +95,28 @@ function ReviewArea({ d }: { d: TicketDetail }) {
     case "resolution":
       return <ResolutionCard {...card} provider={provider} payload={turn.payload as ResolutionPayload} refs={d.refs} repoUrl={d.project.repoUrl} />;
     case "questions":
-      return <QuestionRound key={turn.id} {...card} provider={provider} payload={turn.payload as QuestionsPayload} target={t.target} />;
+      return (
+        <QuestionRound
+          key={turn.id}
+          {...card}
+          provider={provider}
+          payload={turn.payload as QuestionsPayload}
+          target={t.target}
+          afterResolution={cameFromResolution(d, turn.id)}
+        />
+      );
     case "ready":
       return <ReadyCard key={turn.id} {...card} provider={provider} payload={turn.payload as ReadyPayload} currentTarget={t.target} options={{ people: d.people.filter((p) => p.role !== "requester"), groups: d.groups }} />;
     case "failed":
       return <FailedCard {...card} provider={provider} target={t.target} />;
   }
+}
+
+/** 바로 앞 검토 카드가 해소 카드였나(해소 제안을 보고 "인터뷰 계속"을 눌러 질문으로 온 경우). 타임라인은 시간순이다. */
+function cameFromResolution(d: TicketDetail, turnId: string): boolean {
+  const turns = d.timeline.filter((i) => i.kind === "review_turn");
+  const idx = turns.findIndex((i) => i.data.id === turnId);
+  return idx > 0 && turns[idx - 1].data.kind === "resolution";
 }
 
 function WithdrawnNotice({ d }: { d: TicketDetail }) {

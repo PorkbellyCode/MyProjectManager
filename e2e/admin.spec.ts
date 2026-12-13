@@ -391,7 +391,8 @@ test("⑩ 검색 색인 다시 만들기: 리드가 누르면 결과 문구가 �
   await expect(card.getByText("검색 서비스가 연결되지 않아 글자 검색만 써요.")).toBeVisible();
   await page.waitForLoadState("networkidle");
   await card.getByRole("button", { name: "검색 색인 다시 만들기" }).click();
-  await expect(card.getByText(/^티켓 \d+건을 색인 대기열에 넣었어요\.$/)).toBeVisible();
+  // 결과 문구(티켓 수에 따라 셋 중 하나): 새로 넣음 / 이미 대기 중 / 색인할 티켓 없음
+  await expect(card.getByRole("status")).toHaveText(/^(티켓 \d+건을 색인 대기열에 넣었어요\.|이미 색인 대기 중인 티켓이 \d+건 있어요\.|색인할 티켓이 없어요\.)/);
   await shot(page, "task-9-reindex.png");
 
   const ctx = await browser.newContext();

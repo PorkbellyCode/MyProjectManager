@@ -77,6 +77,13 @@ describe("normalizeResolve", () => {
   test("doc 근거만 있는 already_resolved는 null", () => {
     expect(normalizeResolve({ kind: "already_resolved", message: "m", evidence: [ev("doc:d1")] }, ctx)).toBeNull();
   });
+  test("모델 메시지가 이미 같은 단서로 시작하면 접두를 두 번 붙이지 않는다", () => {
+    for (const m of ["관련 변경이 있었던 것으로 보입니다. 커밋이 있어요", "관련 변경이 있었던 것으로 보여요. 커밋이 있어요"]) {
+      const r = normalizeResolve({ kind: "already_resolved", message: m, evidence: [ev("commit:abcdef1234567890")] }, ctx);
+      expect(r?.message).toBe(m);
+    }
+  });
+
   test("PR 근거만 있으면 weak, 열린 티켓이 섞여도 weak", () => {
     const r = normalizeResolve({ kind: "already_resolved", message: "m", evidence: [ev("ticket:t-open"), ev("pr:12")] }, ctx);
     expect(r).toMatchObject({ strength: "weak", message: "관련 변경이 있었던 것으로 보여요. m" });

@@ -12,6 +12,7 @@ import { reindexSearchAction, setAccentDefaultAction, setDefaultProviderAction, 
 import { useTicketAction } from "@/components/ticket/use-ticket-action";
 import { AI_PROVIDERS, normalizeHex, providerAiTokens, providerPalette } from "@/lib/theme/accent";
 import type { ProjectSummary } from "@/lib/projects/admin";
+import { reindexResultText } from "@/lib/search/reindex-copy";
 
 function ProviderCard({ projectId, project }: { projectId: string; project: ProjectSummary }) {
   const { execute, pending, error } = useTicketAction();
@@ -151,7 +152,7 @@ function SearchCard({ projectId, serviceConnected }: { projectId: string; servic
     startTransition(async () => {
       try {
         const res = await reindexSearchAction(projectId);
-        if (res.ok) setResult(`티켓 ${res.data.count}건을 색인 대기열에 넣었어요.`);
+        if (res.ok) setResult(reindexResultText(res.data));
         else setError(res.error);
       } catch {
         setError("연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.");

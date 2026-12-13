@@ -17,6 +17,7 @@ import { listStagger } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AiCard } from "./ai-frame";
 import { SubmitAsIsButton, type CardProps } from "./submit-as-is";
+import { roundIntro } from "@/lib/review/round-intro";
 
 export type QuestionsPayload = { round: number; questions: Question[] };
 
@@ -304,7 +305,12 @@ function QuestionField({
  * 질문 라운드 카드("라운드 n/2"). 질문마다 이유 한 줄, 선택지 버튼 + "직접 입력" + "모르겠어요", 첨부 질문은 업로드.
  * 안 답한 질문은 비워 둔 채 보낼 수 있다(하나 이상은 답해야 한다). "그대로 제출"은 언제나 된다.
  */
-export function QuestionRound({ payload, target, ...card }: CardProps & { payload: QuestionsPayload; target: Target }) {
+export function QuestionRound({
+  payload,
+  target,
+  afterResolution = false,
+  ...card
+}: CardProps & { payload: QuestionsPayload; target: Target; /** 해소 제안을 본 뒤 "인터뷰 계속"으로 왔는가(머리말을 맞춘다). */ afterResolution?: boolean }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [uploading, setUploading] = useState(0);
   const { execute, pending, error } = useTicketAction();
@@ -320,7 +326,7 @@ export function QuestionRound({ payload, target, ...card }: CardProps & { payloa
   return (
     <AiCard provider={card.provider} label={`질문 라운드 ${payload.round}/${MAX_ROUNDS}`} heading={`라운드 ${payload.round}/${MAX_ROUNDS}`}>
       <p className="text-[15px] leading-[1.75]">
-        {payload.round === 1 ? "해소된 건은 없어 보여요. 빨리 처리되도록 몇 가지만 물을게요." : "거의 다 됐어요. 하나만 더 여쭤볼게요."}
+        {roundIntro({ round: payload.round, count: payload.questions.length, afterResolution })}
       </p>
       <ol className="flex flex-col gap-5">
         {payload.questions.map((q, i) => (

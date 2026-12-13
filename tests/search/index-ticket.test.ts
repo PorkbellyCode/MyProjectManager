@@ -212,7 +212,7 @@ describe("검색 색인 (PGlite)", () => {
       await performAction(db2, { ticketId: a.id, expectedVersion: a.version, action: { type: "submit", target: NO_TARGET }, actor: await getActorCtx(db2, project.id, req.id) });
       await mk("초안");
       await db2.delete(jobs);
-      expect(await reindexProject(db2, project.id)).toBe(1);
+      expect(await reindexProject(db2, project.id)).toEqual({ queued: 1, alreadyQueued: 0 });
       const rows = await db2.select().from(jobs).where(and(eq(jobs.kind, "ticket.index")));
       expect(rows.map((r) => r.payload)).toEqual([{ ticketId: a.id, force: true }]);
     } finally {
@@ -242,8 +242,8 @@ describe("검색 색인 (PGlite)", () => {
       await db2.update(jobs).set({ status: "done" }).where(eq(jobs.id, jobOf(ids[1]).id));
       await db2.update(jobs).set({ status: "running" }).where(eq(jobs.id, jobOf(ids[2]).id));
 
-      expect(await reindexProject(db2, project.id)).toBe(1); // b만 새로 넣는다
-      expect(await reindexProject(db2, project.id)).toBe(0); // 두 번째는 겹치지 않는다
+      expect(await reindexProject(db2, project.id)).toEqual({ queued: 1, alreadyQueued: 2 }); // b만 새로 넣고 a(대기)·c(실행 중)는 이미 있음
+      expect(await reindexProject(db2, project.id)).toEqual({ queued: 0, alreadyQueued: 3 }); // 두 번째는 겹치지 않는다
       const open = (await db2.select().from(jobs).where(eq(jobs.kind, "ticket.index"))).filter((j) => j.status === "pending" || j.status === "running");
       expect(open).toHaveLength(3);
       // 대기 중이던 a 작업은 force로 바뀌어 모델이 바뀐 뒤에도 다시 만든다
