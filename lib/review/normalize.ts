@@ -115,5 +115,7 @@ export function normalizeResolve(
   if (strong) return { kind: r.kind, message: r.message, evidence, strength: "strong" };
   // 약한 근거는 변경(커밋·PR)이 있을 때만. 문서·열린 티켓·안 하기로 한 티켓만으로는 카드를 띄우지 않는다.
   if (!evidence.some((e) => e.ref.startsWith("commit:") || e.ref.startsWith("pr:"))) return null;
-  return { kind: r.kind, message: WEAK_RESOLVE_PREFIX + r.message, evidence, strength: "weak" };
+  // 모델이 이미 같은 단서("관련 변경이 있었던 것으로 보…")로 시작했으면 두 번 붙이지 않는다.
+  const hedged = r.message.trimStart().startsWith("관련 변경이 있었던 것으로 보");
+  return { kind: r.kind, message: hedged ? r.message : WEAK_RESOLVE_PREFIX + r.message, evidence, strength: "weak" };
 }
