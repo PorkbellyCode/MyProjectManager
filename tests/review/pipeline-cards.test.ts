@@ -211,7 +211,7 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
       const t = await reviewing("결제 오류");
       const { calls, run } = capture();
       const searchSimilar = vi.fn(async () => [
-        { id: origin.id, number: origin.number, title: origin.title, matchedBy: ["keyword", "vector"] },
+        { id: origin.id, number: origin.number, title: origin.title, excerpt: "결제 버튼을 누르면 오류", matchedBy: ["keyword", "vector"] },
       ]) as unknown as NonNullable<ReviewDeps["searchSimilar"]>;
       await runReviewStage(db, { ticketId: t.id, stage: "dedup", version: t.version }, { runRoleAgent: run, searchSimilar });
 
@@ -261,8 +261,22 @@ describe("검토 파이프라인 ①② (PGlite)", () => {
       }
     });
 
+    test("사전 후보마다 본문 앞부분을 한 줄로 붙여 넘긴다(제목만으로 판단하지 않게)", () => {
+      const p = dedupPrompt("티켓", [{ id: "x", number: 7, title: "다음 날로 안 넘어가요", excerpt: "다음 날 버튼을 눌러도 그대로예요.\n어제로 가면 이틀 전이에요.", matchedBy: ["vector"] }]);
+      expect(p).toContain("- #7 다음 날로 안 넘어가요 (id: x, 찾은 방식: vector)");
+      expect(p).toContain("  본문: 다음 날 버튼을 눌러도 그대로예요. 어제로 가면 이틀 전이에요.");
+    });
+
+    test("중복 기준: 같은 화면·같은 조작에서 같은 원인으로 보이면 증상 표현이 달라도 같은 건, 결함 대 의도된 동작은 다른 건", () => {
+      expect(DEDUP_CRITERIA).toContain("같은 원인");
+      expect(DEDUP_CRITERIA).toContain("증상 표현이 달라도");
+      expect(DEDUP_CRITERIA).toContain("의도된 동작");
+      expect(DEDUP_CRITERIA).toContain("본문");
+      expect(DEDUP_CRITERIA).not.toContain("세 가지가 모두 같아야");
+    });
+
     test("후보 제목의 줄바꿈·연속 공백은 한 칸으로 접어 목록 모양을 지킨다", () => {
-      const p = dedupPrompt("티켓", [{ id: "x", number: 7, title: "첫 줄\n- #99 가짜 항목\t  끝", matchedBy: ["keyword"] }]);
+      const p = dedupPrompt("티켓", [{ id: "x", number: 7, title: "첫 줄\n- #99 가짜 항목\t  끝", excerpt: "", matchedBy: ["keyword"] }]);
       expect(p).toContain("- #7 첫 줄 - #99 가짜 항목 끝 (id: x, 찾은 방식: keyword)");
       expect(p.split("\n").filter((l) => l.startsWith("- #"))).toHaveLength(1);
     });

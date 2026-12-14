@@ -157,6 +157,16 @@ describe("searchSimilarTickets (하이브리드)", () => {
     expect(rs.map((r) => r.rank)).toEqual([...rs.map((r) => r.rank)].sort((a, b) => b - a));
   });
 
+  test("결과마다 본문 앞부분(excerpt, 공백 접기, 최대 300자)을 함께 돌려준다", async () => {
+    const q = "녹음 버튼";
+    const client = fakeClient({ tokens: { [q]: ["녹음", "버튼"] }, vectors: { [q]: [0, 1, 0] } });
+    const rs = await searchSimilarTickets(db, projectId, q, undefined, 5, client);
+    const rec = rs.find((r) => r.id === ids.rec)!;
+    expect(typeof rec.excerpt).toBe("string");
+    expect(rec.excerpt.length).toBeLessThanOrEqual(300);
+    expect(rec.excerpt).not.toMatch(/\s{2,}|\n/);
+  });
+
   test("limit만큼만 돌려준다", async () => {
     const q = "녹음 버튼";
     const client = fakeClient({ tokens: { [q]: ["녹음", "버튼"] }, vectors: { [q]: [0, 1, 0] } });
