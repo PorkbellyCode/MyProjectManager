@@ -21,7 +21,12 @@ export type SimilarTicket = {
   rank: number;
   /** 어느 갈래에서 찾혔는지. 순서는 keyword → trigram → vector로 고정. */
   matchedBy: MatchedBy[];
+  /** 본문 앞부분(공백 접기, 최대 EXCERPT_CHARS자). 중복 확인이 제목만으로 판단하지 않게 넘긴다. */
+  excerpt: string;
 };
+
+export const EXCERPT_CHARS = 300;
+const toExcerpt = (body: string) => body.replace(/\s+/g, " ").trim().slice(0, EXCERPT_CHARS);
 
 export type HybridHit = { id: string; updatedAt: Date; score: number; matchedBy: MatchedBy[] };
 
@@ -188,6 +193,7 @@ export async function searchSimilarTickets(
       closeReason: tickets.closeReason,
       assigneeName: user.name,
       updatedAt: tickets.updatedAt,
+      body: tickets.body,
     })
     .from(tickets)
     .leftJoin(user, eq(user.id, tickets.assigneeId))
@@ -200,6 +206,8 @@ export async function searchSimilarTickets(
   const byId = new Map(rows.map((r) => [r.id, r]));
   return hits.flatMap((h) => {
     const r = byId.get(h.id);
-    return r ? [{ ...r, linkedRefs: [], rank: h.score, matchedBy: h.matchedBy }] : [];
+    if (!r) return [];
+    const { body, ...rest } = r;
+    return [{ ...rest, linkedRefs: [], rank: h.score, matchedBy: h.matchedBy, excerpt: toExcerpt(body ?? "") }];
   });
 }
