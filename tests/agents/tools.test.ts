@@ -98,7 +98,7 @@ describe("buildTools", () => {
     expect(await run(ctx(), "listRecentChanges", {})).toEqual({ available: false });
     expect(await run(ctx(), "getRepoOverview", {})).toEqual({ available: false });
     expect(await run(ctx(), "getGroups", {})).toEqual([
-      { groupId, name: "프론트", scopeDescription: "화면", repoTags: [], memberNames: ["개발자"] },
+      { groupId, name: "프론트", scopeDescription: "화면", repoTags: [], members: [{ userId: devId, name: "개발자" }] },
     ]);
   });
 

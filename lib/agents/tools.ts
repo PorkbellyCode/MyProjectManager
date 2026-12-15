@@ -55,13 +55,13 @@ export function buildTools(ctx: ToolContext): Record<ToolName, Tool> {
     }),
 
     getGroups: tool({
-      description: "이 프로젝트의 그룹 목록과 담당 범위, 연결된 레포 경로, 그룹원 이름을 돌려준다.",
+      description: "이 프로젝트의 그룹 목록과 담당 범위, 연결된 레포 경로, 그룹원(userId·이름)을 돌려준다. 담당자를 추천할 때는 members의 userId를 쓴다.",
       inputSchema: z.object({}),
       execute: async () => {
         const gs = await db.select().from(groups).where(eq(groups.projectId, projectId)).orderBy(asc(groups.name));
         if (gs.length === 0) return [];
         const members = await db
-          .select({ groupId: groupMembers.groupId, name: user.name })
+          .select({ groupId: groupMembers.groupId, userId: user.id, name: user.name })
           .from(groupMembers)
           .innerJoin(user, eq(user.id, groupMembers.userId))
           .where(
@@ -79,7 +79,7 @@ export function buildTools(ctx: ToolContext): Record<ToolName, Tool> {
           name: g.name,
           scopeDescription: g.scopeDescription,
           repoTags: tagged.filter((x) => x.groupId === g.id).map((x) => x.path),
-          memberNames: members.filter((m) => m.groupId === g.id).map((m) => m.name),
+          members: members.filter((m) => m.groupId === g.id).map((m) => ({ userId: m.userId, name: m.name })),
         }));
       },
     }),
